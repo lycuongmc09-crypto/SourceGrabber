@@ -194,9 +194,10 @@ class GitHubClient(
         ): Pair<String, String>? {
             val parts = full.split('/').filter { it.isNotEmpty() }
             if (parts.isEmpty()) return null
-            val minTake = if (requireRest) 2 else 1
-            if (parts.size < minTake) return null
-            for (end in parts.size downTo minTake) {
+            // Branch may be a single segment; requireRest only means "something must remain".
+            val maxEnd = if (requireRest) parts.size - 1 else parts.size
+            if (maxEnd < 1) return null
+            for (end in maxEnd downTo 1) {
                 val candidate = parts.take(end).joinToString("/")
                 if (isBranch(candidate)) {
                     return candidate to parts.drop(end).joinToString("/")
