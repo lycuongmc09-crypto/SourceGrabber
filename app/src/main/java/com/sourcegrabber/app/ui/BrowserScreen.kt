@@ -1,0 +1,407 @@
+package com.sourcegrabber.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sourcegrabber.app.R
+import com.sourcegrabber.app.core.FileEntry
+import com.sourcegrabber.app.core.FileKind
+import com.sourcegrabber.app.core.SourceSnapshot
+import com.sourcegrabber.app.core.TextUtils
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowserScreen(
+    snapshot: SourceSnapshot,
+    onBack: () -> Unit,
+    onOpenFile: (FileEntry) -> Unit,
+    onDownloadZip: () -> Unit,
+    onShareZip: () -> Unit,
+    zipBusy: Boolean,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var query by remember(snapshot.sourceUrl) { mutableStateOf("") }
+
+    val languages = remember(snapshot) {
+        snapshot.entries
+            .filter { it.kind == FileKind.TEXT }
+            .map { TextUtils.languageFor(it.path) }
+            .distinct()
+            .size
+    }
+    val binaryCount = remember(snapshot) { snapshot.entries.count { it.kind == FileKind.BINARY } }
+
+    val filtered = remember(snapshot, query) {
+        val q = query.trim()
+        val all = if (q.isBlank()) snapshot.entries
+        else snapshot.entries.filter {
+            it.path.contains(q, ignoreCase = true) ||
+                TextUtils.languageFor(it.path).contains(q, ignoreCase = true)
+        }
+        all.sortedBy { it.path.lowercase() }
+    }
+    val grouped: List<Pair<String, List<FileEntry>>> = remember(filtered) {
+        filtered.groupBy { entry ->
+            val parent = entry.path.substringBeforeLast('/', "")
+            parent.ifBlank { "" }
+        }.entries
+            .sortedBy { it.key.lowercase() }
+            .map { it.key to it.value }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            snapshot.displayName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            snapshot.sourceUrl,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_back), contentDescription = "Quay lại")
+                    }
+                },
+                actions = {
+                    if (snapshot.resolvedBranch != null) {
+                        Text(
+                            snapshot.resolvedBranch,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                    }
+                    IconButton(onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(snapshot.sourceUrl))
+                            )
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Không mở được trình duyệt", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Icon(painterResource(R.drawable.ic_external), contentDescription = "Mở link gốc")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 6.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onDownloadZip,
+                        enabled = !zipBusy && snapshot.entries.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_download),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text("Tải ZIP toàn bộ")
+                    }
+                    IconButton(
+                        onClick = onShareZip,
+                        enabled = !zipBusy && snapshot.entries.isNotEmpty(),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_share), contentDescription = "Chia sẻ ZIP")
+                    }
+                    IconButton(
+                        onClick = {
+                            val tree = snapshot.entries.joinToString("\n") { entry ->
+                                val size = if (entry.size >= 0) TextUtils.formatSize(entry.size) else "?"
+                                "${entry.path}  ($size)"
+                            }
+                            clipboard.setText(AnnotatedString(tree))
+                            Toast.makeText(context, "Đã chép cây thư mục", Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = snapshot.entries.isNotEmpty(),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_copy), contentDescription = "Chép cây thư mục")
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            // Stats
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatChip("${snapshot.entries.size} tệp", Modifier.weight(1f))
+                StatChip(
+                    if (snapshot.totalSize > 0) TextUtils.formatSize(snapshot.totalSize) else "—",
+                    Modifier.weight(1f),
+                )
+                StatChip("$languages ngôn ngữ", Modifier.weight(1f))
+                if (binaryCount > 0) StatChip("$binaryCount nhị phân", Modifier.weight(1f))
+            }
+
+            if (snapshot.truncated) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
+                ) {
+                    Text(
+                        "Kho rất lớn: GitHub cắt ngắn danh sách tệp. Một số tệp ở cuối có thể chưa hiện.",
+                        color = Color(0xFF92400E),
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                placeholder = { Text("Tìm theo tên tệp, thư mục, ngôn ngữ…") },
+                leadingIcon = {
+                    Icon(painterResource(R.drawable.ic_search), contentDescription = "Tìm kiếm")
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Xoá tìm kiếm")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+            )
+
+            if (snapshot.entries.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            painterResource(R.drawable.ic_file),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(48.dp),
+                        )
+                        Spacer(Modifier.size(10.dp))
+                        Text("Không tìm thấy tệp mã nguồn nào trong link này.")
+                        Spacer(Modifier.size(6.dp))
+                        Text(
+                            "Kiểm tra lại link repo/trang web rồi thử lại.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            } else if (filtered.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Không có tệp nào khớp “$query”.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    grouped.forEach { (folder, files) ->
+                        item(key = "h:$folder") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 6.dp),
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_folder),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.size(6.dp))
+                                Text(
+                                    folder.ifBlank { "Thư mục gốc" },
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text(
+                                    "${files.size}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                        items(files, key = { it.path }) { entry ->
+                            FileRow(entry = entry, onClick = { onOpenFile(entry) })
+                        }
+                    }
+                    item { Spacer(Modifier.size(12.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatChip(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Text(
+            text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FileRow(entry: FileEntry, onClick: () -> Unit) {
+    val language = TextUtils.languageFor(entry.path)
+    val fileName = entry.path.substringAfterLast('/')
+    val parent = entry.path.substringBeforeLast('/', "")
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .background(languageDotColor(language), CircleShape),
+            )
+            Spacer(Modifier.size(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    fileName,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sizeText = if (entry.size >= 0) TextUtils.formatSize(entry.size) else "chưa rõ dung lượng"
+                Text(
+                    (if (parent.isNotBlank()) "$parent • " else "") + "$language • $sizeText",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (entry.kind == FileKind.BINARY) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(6.dp),
+                ) {
+                    Text(
+                        "BIN",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                Spacer(Modifier.size(6.dp))
+            }
+            Icon(
+                painterResource(R.drawable.ic_chevron),
+                contentDescription = "Mở tệp",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
