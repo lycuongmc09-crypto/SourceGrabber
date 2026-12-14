@@ -13,7 +13,11 @@ class ZipClient(private val transport: HttpTransport) {
     fun load(url: String, fileName: String): SourceSnapshot {
         val bytes = transport.get(url, maxBytes = MAX_ZIP_BYTES)
         return SourceSnapshot(
-            displayName = fileName.removeSuffix(".zip", ignoreCase = true),
+            displayName = if (fileName.endsWith(".zip", ignoreCase = true)) {
+                fileName.dropLast(4).ifBlank { fileName }
+            } else {
+                fileName
+            },
             sourceUrl = url,
             entries = readEntries(bytes),
         )

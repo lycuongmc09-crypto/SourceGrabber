@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourcegrabber.app.R
+import com.sourcegrabber.app.friendlyError
 import com.sourcegrabber.app.core.FileContent
 import com.sourcegrabber.app.core.FileEntry
 import com.sourcegrabber.app.core.FileKind
