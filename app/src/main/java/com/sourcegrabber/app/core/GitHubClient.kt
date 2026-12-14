@@ -8,12 +8,24 @@ class GitHubClient(
 ) {
 
     fun load(ref: SourceRef.GitHub): SourceSnapshot {
-        val branch = ref.branch?.takeIf { it.isNotBlank() } ?: run {
+        var subPath = ref.subPath
+        var branch = ref.branch?.takeIf { it.isNotBlank() }
+        if (branch != null) {
+            // Branch names may contain '/': the URL split is ambiguous, so resolve the
+            // longest prefix that is a real branch via the branches API.
+            val full = (listOf(branch) + subPath.split('/').filter { it.isNotEmpty() })
+                .joinToString("/")
+            val resolved = splitBranchAndRest(full, requireRest = false) { candidate ->
+                branchExists(ref.owner, ref.repo, candidate)
+            } ?: throw SourceException("Branch not found for ${ref.owner}/${ref.repo}: $branch")
+            branch = resolved.first
+            subPath = resolved.second
+        } else {
             val json = transport.getText(
                 "https://api.github.com/repos/${ref.owner}/${ref.repo}",
                 apiHeaders(token),
             )
-            parseDefaultBranch(json) ?: "main"
+            branch = parseDefaultBranch(json) ?: "main"
         }
         val json = transport.getText(
             "https://api.github.com/repos/${ref.owner}/${ref.repo}/git/trees/" +
@@ -22,30 +34,49 @@ class GitHubClient(
         )
         return SourceSnapshot(
             displayName = ref.repo,
-            sourceUrl = ref.canonicalUrl(),
-            entries = parseTreeJson(json, ref.owner, ref.repo, branch, ref.subPath),
+            sourceUrl = ref.copy(branch = branch, subPath = subPath).canonicalUrl(),
+            entries = parseTreeJson(json, ref.owner, ref.repo, branch, subPath),
             resolvedBranch = branch,
+            resolvedSubPath = subPath,
             truncated = parseTreeTruncated(json),
         )
     }
 
     fun loadFile(ref: SourceRef.GitHubFile): SourceSnapshot {
-        val branch = ref.branch?.takeIf { it.isNotBlank() }
+        val givenBranch = ref.branch?.takeIf { it.isNotBlank() }
             ?: throw SourceException("Branch is required for a GitHub file reference")
+        val full = (listOf(givenBranch) + ref.path.split('/').filter { it.isNotEmpty() })
+            .joinToString("/")
+        val resolved = splitBranchAndRest(full, requireRest = true) { candidate ->
+            branchExists(ref.owner, ref.repo, candidate)
+        } ?: throw SourceException("Branch not found for ${ref.owner}/${ref.repo}: $givenBranch")
+        val branch = resolved.first
+        val path = resolved.second
         val entry = FileEntry(
-            path = ref.path,
+            path = path,
             size = -1L,
-            kind = TextUtils.kindForPath(ref.path),
-            sourceUrl = rawUrl(ref.owner, ref.repo, branch, ref.path),
+            kind = TextUtils.kindForPath(path),
+            sourceUrl = rawUrl(ref.owner, ref.repo, branch, path),
         )
         return SourceSnapshot(
-            displayName = ref.path.substringAfterLast('/'),
-            sourceUrl = ref.canonicalUrl(),
+            displayName = path.substringAfterLast('/'),
+            sourceUrl = SourceRef.GitHubFile(ref.owner, ref.repo, branch, path).canonicalUrl(),
             entries = listOf(entry),
             resolvedBranch = branch,
             truncated = false,
         )
     }
+
+    private fun branchExists(owner: String, repo: String, branch: String): Boolean =
+        try {
+            transport.getText(
+                "https://api.github.com/repos/$owner/$repo/branches/${Urls.encodeSegment(branch)}",
+                apiHeaders(token),
+            )
+            true
+        } catch (e: HttpStatusException) {
+            if (e.status == 404) false else throw e
+        }
 
     fun fetchContent(
         owner: String,
@@ -109,10 +140,10 @@ class GitHubClient(
             val root = try {
                 JsonParser.parseString(json).asJsonObject
             } catch (e: Exception) {
-                return emptyList()
+                throw SourceException("Invalid GitHub tree response", e)
             }
             val tree = root.get("tree")?.takeIf { it.isJsonArray }?.asJsonArray
-                ?: return emptyList()
+                ?: throw SourceException("GitHub tree response has no file list")
             val prefix = subPath.trim('/').let { if (it.isBlank()) "" else "$it/" }
             val entries = mutableListOf<FileEntry>()
             for (element in tree) {
@@ -149,6 +180,29 @@ class GitHubClient(
                 )
             }
             return entries
+        }
+
+        /**
+         * Splits "branch/rest" by trying the longest prefixes first: the first prefix
+         * accepted by [isBranch] is the branch, the remainder is the rest ("" if none).
+         * With [requireRest], a candidate must leave a non-empty rest (file paths).
+         */
+        fun splitBranchAndRest(
+            full: String,
+            requireRest: Boolean,
+            isBranch: (String) -> Boolean,
+        ): Pair<String, String>? {
+            val parts = full.split('/').filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return null
+            val minTake = if (requireRest) 2 else 1
+            if (parts.size < minTake) return null
+            for (end in parts.size downTo minTake) {
+                val candidate = parts.take(end).joinToString("/")
+                if (isBranch(candidate)) {
+                    return candidate to parts.drop(end).joinToString("/")
+                }
+            }
+            return null
         }
 
         fun rawUrl(owner: String, repo: String, branch: String, path: String): String =

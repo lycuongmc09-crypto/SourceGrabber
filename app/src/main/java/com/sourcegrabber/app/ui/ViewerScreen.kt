@@ -67,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val MAX_PREVIEW_LINES = 20_000
+private const val PREVIEW_BYTES = 2 * 1024 * 1024
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,11 +100,25 @@ fun ViewerScreen(
         }
     }
 
-    val allLines = remember(content) {
-        content?.text?.split("\n") ?: emptyList()
+    // Build preview lines off the main thread, from at most PREVIEW_BYTES decoded
+    // on IO — never decode+split a whole (up to 64MB) file during composition.
+    var lines by remember(entry.path) { mutableStateOf<List<String>>(emptyList()) }
+    var truncated by remember(entry.path) { mutableStateOf(false) }
+    LaunchedEffect(content) {
+        val c = content ?: return@LaunchedEffect
+        if (c.entry.kind == FileKind.TEXT) {
+            val result = withContext(Dispatchers.IO) {
+                val slice = if (c.bytes.size > PREVIEW_BYTES) c.bytes.copyOf(PREVIEW_BYTES) else c.bytes
+                val decodedLines = slice.toString(Charsets.UTF_8).split("\n")
+                decodedLines to (c.bytes.size > PREVIEW_BYTES || decodedLines.size > MAX_PREVIEW_LINES)
+            }
+            lines = result.first.take(MAX_PREVIEW_LINES)
+            truncated = result.second
+        } else {
+            lines = emptyList()
+            truncated = false
+        }
     }
-    val truncated = allLines.size > MAX_PREVIEW_LINES
-    val lines = if (truncated) allLines.take(MAX_PREVIEW_LINES) else allLines
 
     val matches = remember(lines, query) {
         val q = query.trim()
@@ -143,9 +158,9 @@ fun ViewerScreen(
 
     fun shareCurrent() {
         val c = content ?: return
-        val text = c.text
         scope.launch(Dispatchers.IO) {
             try {
+                val text = c.text
                 if (text != null && c.bytes.size <= 2 * 1024 * 1024) {
                     withContext(Dispatchers.Main) {
                         Exporter.shareText(context, text, entry.path.substringAfterLast('/'))
@@ -280,8 +295,13 @@ fun ViewerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ToolbarIconButton(R.drawable.ic_copy, "Chép toàn bộ") {
-                            clipboard.setText(AnnotatedString(c.text ?: ""))
-                            toast("Đã chép toàn bộ tệp")
+                            scope.launch {
+                                val fullText = withContext(Dispatchers.IO) { c.text ?: "" }
+                                withContext(Dispatchers.Main) {
+                                    clipboard.setText(AnnotatedString(fullText))
+                                    toast("Đã chép toàn bộ tệp")
+                                }
+                            }
                         }
                         ToolbarIconButton(R.drawable.ic_share, "Chia sẻ") { shareCurrent() }
                         ToolbarIconButton(R.drawable.ic_download, "Tải xuống") { downloadCurrent() }
@@ -350,7 +370,7 @@ fun ViewerScreen(
 
                     Text(
                         "${TextUtils.formatSize(c.bytes.size.toLong())} • ${lines.size} dòng" +
-                            if (truncated) " • chỉ hiển thị $MAX_PREVIEW_LINES dòng đầu" else "",
+                            if (truncated) " • tệp lớn: chỉ xem phần đầu (tải xuống để lấy toàn bộ)" else "",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),

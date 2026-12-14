@@ -27,15 +27,18 @@ import java.util.zip.ZipOutputStream
  */
 object Exporter {
 
+    data class ExportResult(val file: File, val written: Int, val failed: Int)
+
     fun buildZip(
         context: Context,
         ref: SourceRef,
         snapshot: SourceSnapshot,
         loader: SourceLoader,
         onProgress: (done: Int, total: Int) -> Unit,
-    ): File {
+    ): ExportResult {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val outFile = File(dir, safeBaseName(snapshot.displayName) + ".zip")
+        val unique = "${System.currentTimeMillis() % 100_000_000}${java.util.UUID.randomUUID().toString().take(4)}"
+        val outFile = File(dir, safeBaseName(snapshot.displayName) + "-" + unique + ".zip")
         val usedNames = mutableSetOf<String>()
         var written = 0
         var failures = 0
@@ -44,7 +47,12 @@ object Exporter {
                 onProgress(index, snapshot.entries.size)
                 try {
                     val content = loader.fetchContent(ref, entry)
-                    val name = uniqueName(TextUtils.sanitizeZipPath(entry.path) ?: return@forEachIndexed, usedNames)
+                    val sanitized = TextUtils.sanitizeZipPath(entry.path)
+                    if (sanitized == null) {
+                        failures++
+                        return@forEachIndexed
+                    }
+                    val name = uniqueName(sanitized, usedNames)
                     zip.putNextEntry(ZipEntry(name))
                     zip.write(content.bytes)
                     zip.closeEntry()
@@ -60,7 +68,7 @@ object Exporter {
             outFile.delete()
             throw SourceException("Không tải được tệp nào trong gói nguồn ($failures lỗi)")
         }
-        return outFile
+        return ExportResult(outFile, written, failures)
     }
 
     /** Saves [file] into Downloads/SourceGrabber via MediaStore (no permission needed on API 29+). */
@@ -71,12 +79,20 @@ object Exporter {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType)
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SourceGrabber")
+                put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: throw SourceException("Không mở được thư mục Downloads")
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { it.copyTo(out) }
-            } ?: throw SourceException("Không ghi được file vào Downloads")
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                } ?: throw SourceException("Không ghi được file vào Downloads")
+                val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                context.contentResolver.update(uri, done, null, null)
+            } catch (e: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                throw e
+            }
             return "Downloads/SourceGrabber/$name"
         }
         val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "SourceGrabber")

@@ -29,7 +29,10 @@ class SourceLoader(token: String? = null) {
     /** Returns the ref updated with the branch resolved during [load], when relevant. */
     fun effectiveRef(ref: SourceRef, snapshot: SourceSnapshot): SourceRef =
         if (ref is SourceRef.GitHub && !snapshot.resolvedBranch.isNullOrBlank()) {
-            ref.copy(branch = snapshot.resolvedBranch)
+            ref.copy(
+                branch = snapshot.resolvedBranch,
+                subPath = snapshot.resolvedSubPath ?: ref.subPath,
+            )
         } else {
             ref
         }

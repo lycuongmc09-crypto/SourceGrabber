@@ -2,6 +2,7 @@ package com.sourcegrabber.app
 
 import com.sourcegrabber.app.core.FileKind
 import com.sourcegrabber.app.core.GitHubClient
+import com.sourcegrabber.app.core.SourceException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -68,8 +69,34 @@ class GitHubClientTest {
 
     @Test
     fun `parseTreeJson returns empty list when tree is missing`() {
-        assertTrue(GitHubClient.parseTreeJson("{}", "octo", "hello", "main").isEmpty())
+        // Empty-but-valid tree is fine; a response with no tree list is an error, not "no files".
         assertTrue(GitHubClient.parseTreeJson("""{"tree": []}""", "octo", "hello", "main").isEmpty())
+        try {
+            GitHubClient.parseTreeJson("{}", "octo", "hello", "main")
+            org.junit.Assert.fail("expected SourceException")
+        } catch (expected: SourceException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun `splitBranchAndRest resolves slash branch by longest matching prefix`() {
+        val branches = setOf("main", "feature/foo")
+        val isBranch: (String) -> Boolean = { it in branches }
+        assertEquals(
+            "feature/foo" to "src/App.kt",
+            GitHubClient.splitBranchAndRest("feature/foo/src/App.kt", requireRest = true, isBranch = isBranch),
+        )
+        assertEquals(
+            "main" to "README.md",
+            GitHubClient.splitBranchAndRest("main/README.md", requireRest = true, isBranch = isBranch),
+        )
+        assertEquals(
+            "feature/foo" to "",
+            GitHubClient.splitBranchAndRest("feature/foo", requireRest = false, isBranch = isBranch),
+        )
+        assertNull(GitHubClient.splitBranchAndRest("nope/x.kt", requireRest = true, isBranch = isBranch))
+        assertNull(GitHubClient.splitBranchAndRest("main", requireRest = true, isBranch = isBranch))
     }
 
     @Test

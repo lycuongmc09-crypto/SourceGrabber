@@ -60,6 +60,10 @@ class WebClient(private val transport: HttpTransport) {
             """<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""",
             RegexOption.IGNORE_CASE,
         )
+        private val BASE_REGEX = Regex(
+            """<base\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""",
+            RegexOption.IGNORE_CASE,
+        )
 
         fun pageEntryPath(url: String): String {
             val rawPath = rawPathOf(url)
@@ -91,6 +95,18 @@ class WebClient(private val transport: HttpTransport) {
             collect(A_REGEX, "a")
             raw.sortBy { it.index }
 
+            // Honor <base href="…">: relative references resolve against it, not the page URL.
+            val effectiveBase = BASE_REGEX.find(html)?.let { match ->
+                val href = match.groups[1]?.value ?: match.groups[2]?.value ?: match.groups[3]?.value
+                val cleaned = href?.let { decodeHtmlEntities(it).trim() }
+                if (cleaned.isNullOrEmpty()) null
+                else try {
+                    URI(baseUrl).resolve(URI(cleaned)).toString()
+                } catch (e: Exception) {
+                    null
+                }
+            } ?: baseUrl
+
             val seenUrls = mutableSetOf<String>()
             val usedPaths = mutableSetOf<String>()
             val result = mutableListOf<FileEntry>()
@@ -98,7 +114,7 @@ class WebClient(private val transport: HttpTransport) {
                 val cleaned = decodeHtmlEntities(ref.value).trim()
                 if (cleaned.isEmpty()) continue
                 if (ref.tag == "a" && !hasAssetExtension(cleaned)) continue
-                val resolved = resolveSameOrigin(baseUrl, cleaned) ?: continue
+                val resolved = resolveSameOrigin(effectiveBase, cleaned) ?: continue
                 if (resolved in seenUrls) continue
                 val rawPath = try {
                     URI(resolved).rawPath ?: ""

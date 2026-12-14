@@ -36,6 +36,8 @@ data class SourceSnapshot(
     val sourceUrl: String,
     val entries: List<FileEntry>,
     val resolvedBranch: String? = null,
+    /** Sub-path after branch resolution (branch names may contain '/'), for GitHub refs. */
+    val resolvedSubPath: String? = null,
     val truncated: Boolean = false,
 ) {
     val totalSize: Long get() = entries.filter { it.size > 0 }.sumOf { it.size }

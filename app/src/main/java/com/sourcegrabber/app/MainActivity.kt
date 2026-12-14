@@ -51,6 +51,7 @@ import com.sourcegrabber.app.ui.HomeScreen
 import com.sourcegrabber.app.ui.SourceGrabberTheme
 import com.sourcegrabber.app.ui.ViewerScreen
 import com.sourcegrabber.app.util.Exporter
+import java.net.URI
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -125,7 +126,7 @@ private fun AppRoot() {
                 snapshot = snap
                 selectedEntry = null
                 screen = SCREEN_BROWSER
-                prefs.addHistory(sourceRef.canonicalUrl())
+                prefs.addHistory(historySafeUrl(sourceRef.canonicalUrl()))
                 history = prefs.loadHistory()
                 if (snap.entries.isEmpty()) {
                     errorText = "Link hợp lệ nhưng không tìm thấy tệp mã nguồn nào."
@@ -147,18 +148,29 @@ private fun AppRoot() {
         zipProgress = 0 to snap.entries.size
         zipJob = scope.launch {
             try {
-                val file = withContext(Dispatchers.IO) {
+                val built = withContext(Dispatchers.IO) {
                     Exporter.buildZip(context, currentRef, snap, loader) { done, total ->
                         scope.launch { zipProgress = done to total }
                     }
                 }
+                val savedPath: String? = if (shareAfter) null else withContext(Dispatchers.IO) {
+                    Exporter.saveToDownloads(context, built.file, "application/zip")
+                }
                 withContext(Dispatchers.Main) {
-                    if (shareAfter) {
-                        Exporter.shareFile(context, file, "application/zip")
-                    } else {
-                        val path = Exporter.saveToDownloads(context, file, "application/zip")
-                        Toast.makeText(context, "Đã lưu ZIP: $path", Toast.LENGTH_LONG).show()
+                    val warnings = buildList {
+                        if (built.failed > 0) add("Thiếu ${built.failed} tệp do lỗi tải")
+                        if (snap.truncated) add("danh sách gốc bị GitHub cắt ngắn — ZIP có thể thiếu tệp")
                     }
+                    if (shareAfter) {
+                        Exporter.shareFile(context, built.file, "application/zip")
+                    }
+                    val baseMsg = if (shareAfter) {
+                        "ZIP đã sẵn sàng để chia sẻ"
+                    } else {
+                        "Đã lưu ZIP: $savedPath"
+                    }
+                    val msg = if (warnings.isEmpty()) baseMsg else "$baseMsg. Lưu ý: ${warnings.joinToString("; ")}"
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -294,6 +306,31 @@ private fun AppRoot() {
             },
         )
     }
+}
+
+private val SensitiveQueryKeys = listOf(
+    "token", "password", "passwd", "secret", "auth", "signature", "sig", "access_key", "api_key", "apikey", "key",
+)
+
+/** URL as stored in history: no user-info, no fragment, credential-ish query params dropped. */
+fun historySafeUrl(raw: String): String = try {
+    val uri = URI(raw)
+    val query = uri.rawQuery
+        ?.split('&')
+        ?.filter { param ->
+            val key = param.substringBefore('=').lowercase()
+            SensitiveQueryKeys.none { key.contains(it) }
+        }
+        ?.joinToString("&")
+        ?.takeIf { it.isNotBlank() }
+    val port = if (uri.port > 0) ":${uri.port}" else ""
+    buildString {
+        append(uri.scheme).append("://").append(uri.host).append(port)
+        append(uri.rawPath ?: "")
+        if (!query.isNullOrEmpty()) append('?').append(query)
+    }
+} catch (_: Exception) {
+    raw.substringBefore('#')
 }
 
 fun friendlyError(e: Throwable): String = when (e) {

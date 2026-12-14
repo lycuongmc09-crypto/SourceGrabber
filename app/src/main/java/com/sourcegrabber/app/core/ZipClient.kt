@@ -10,8 +10,20 @@ import java.util.zip.ZipOutputStream
 
 class ZipClient(private val transport: HttpTransport) {
 
-    fun load(url: String, fileName: String): SourceSnapshot {
+    // One-archive cache: without it, every entry view/export re-downloads the whole ZIP.
+    @Volatile private var cachedUrl: String? = null
+    @Volatile private var cachedBytes: ByteArray? = null
+
+    private fun fetchBytes(url: String): ByteArray {
+        if (cachedUrl == url) cachedBytes?.let { return it }
         val bytes = transport.get(url, maxBytes = MAX_ZIP_BYTES)
+        cachedUrl = url
+        cachedBytes = bytes
+        return bytes
+    }
+
+    fun load(url: String, fileName: String): SourceSnapshot {
+        val bytes = fetchBytes(url)
         return SourceSnapshot(
             displayName = if (fileName.endsWith(".zip", ignoreCase = true)) {
                 fileName.dropLast(4).ifBlank { fileName }
@@ -24,7 +36,7 @@ class ZipClient(private val transport: HttpTransport) {
     }
 
     fun fetchContent(zipUrl: String, entry: FileEntry): FileContent {
-        val bytes = transport.get(zipUrl, maxBytes = MAX_ZIP_BYTES)
+        val bytes = fetchBytes(zipUrl)
         val data = extract(bytes, entry.path)
             ?: throw SourceException("Entry not found: ${entry.path}")
         return FileContent(entry.copy(kind = TextUtils.detectKind(entry.path, data)), data)
@@ -33,15 +45,22 @@ class ZipClient(private val transport: HttpTransport) {
     companion object {
         private const val MAX_ZIP_BYTES: Long = 100L * 1024 * 1024
         private const val MAX_ENTRY_BYTES: Long = 64L * 1024 * 1024
+        private const val MAX_ENTRIES = 100_000
 
         fun readEntries(bytes: ByteArray): List<FileEntry> {
             val entries = mutableListOf<FileEntry>()
+            val used = mutableSetOf<String>()
             ZipInputStream(ByteArrayInputStream(bytes), StandardCharsets.UTF_8).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
+                    if (entries.size >= MAX_ENTRIES) {
+                        throw SourceException("ZIP has too many entries (>$MAX_ENTRIES)")
+                    }
                     if (!entry.isDirectory) {
-                        val path = TextUtils.sanitizeZipPath(entry.name)
-                        if (path != null) {
+                        val sanitized = TextUtils.sanitizeZipPath(entry.name)
+                        if (sanitized != null) {
+                            // Dedupe collisions (e.g. "./a.txt" vs "a.txt") so paths stay unique keys.
+                            val path = uniquePath(sanitized, used)
                             entries += FileEntry(path, entry.size, TextUtils.kindForPath(path), null)
                         }
                     }
@@ -54,12 +73,15 @@ class ZipClient(private val transport: HttpTransport) {
 
         fun extract(bytes: ByteArray, path: String): ByteArray? {
             val target = TextUtils.sanitizeZipPath(path) ?: path
+            val used = mutableSetOf<String>()
             ZipInputStream(ByteArrayInputStream(bytes), StandardCharsets.UTF_8).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
                     if (!entry.isDirectory) {
                         val sanitized = TextUtils.sanitizeZipPath(entry.name)
-                        if (sanitized != null && (sanitized == path || sanitized == target)) {
+                        // Recompute the deduped assignment so suffixed duplicates extract correctly.
+                        val assigned = sanitized?.let { uniquePath(it, used) }
+                        if (sanitized != null && (assigned == path || sanitized == target)) {
                             val out = ByteArrayOutputStream()
                             val buffer = ByteArray(8192)
                             var total = 0L

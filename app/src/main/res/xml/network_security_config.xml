@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The user explicitly pastes the URL to fetch, so plain-http links must work
+     (the parser accepts http://). This only permits cleartext for this app's
+     own user-directed fetches; no third-party content is loaded. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
