@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -116,6 +118,13 @@ fun HomeScreen(
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                         )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (token.isNotBlank()) "Token đã lưu · giới hạn GitHub cao hơn"
+                            else "Chưa có token · GitHub 60 yêu cầu/giờ",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 12.sp,
+                        )
                     }
                 }
             }
@@ -143,7 +152,7 @@ fun HomeScreen(
                 },
                 trailingIcon = {
                     if (input.isNotEmpty()) {
-                        IconButton(onClick = { onInputChange("") }) {
+                        IconButton(onClick = { onInputChange("") }, modifier = Modifier.minimumInteractiveComponentSize()) {
                             Icon(painterResource(R.drawable.ic_close), contentDescription = "Xoá link")
                         }
                     }
@@ -168,7 +177,7 @@ fun HomeScreen(
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_paste),
-                        contentDescription = null,
+                        contentDescription = "Dán từ bộ nhớ",
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.size(8.dp))
@@ -223,6 +232,7 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable { showToken = !showToken },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -331,7 +341,7 @@ fun HomeScreen(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onClearHistory) { Text("Xoá hết") }
+                    TextButton(onClick = onClearHistory, modifier = Modifier.minimumInteractiveComponentSize()) { Text("Xoá hết") }
                 }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -361,7 +371,7 @@ fun HomeScreen(
                                     fontSize = 14.sp,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(onClick = { onRemoveHistory(url) }) {
+                                IconButton(onClick = { onRemoveHistory(url) }, modifier = Modifier.minimumInteractiveComponentSize()) {
                                     Icon(
                                         painterResource(R.drawable.ic_delete),
                                         contentDescription = "Xoá khỏi lịch sử",
@@ -374,9 +384,9 @@ fun HomeScreen(
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
+                                        .padding(start = 42.dp)
                                         .height(1.dp)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .padding(start = 42.dp),
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
                                 )
                             }
                         }

@@ -88,23 +88,6 @@ fun highlightLine(line: String, query: String, palette: CodePalette): AnnotatedS
     }
 }
 
-fun languageDotColor(language: String?): Color = when (language) {
-    "Kotlin" -> Color(0xFF6D28D9)
-    "Java" -> Color(0xFFC2410C)
-    "Python" -> Color(0xFF1D4ED8)
-    "TypeScript" -> Color(0xFF0369A1)
-    "JavaScript" -> Color(0xFFA16207)
-    "HTML" -> Color(0xFFC2410C)
-    "CSS" -> Color(0xFFBE185D)
-    "JSON" -> Color(0xFF475569)
-    "Go" -> Color(0xFF0E7490)
-    "Rust" -> Color(0xFF92400E)
-    "PHP" -> Color(0xFF5B21B6)
-    "Ruby" -> Color(0xFFB91C1C)
-    "Swift" -> Color(0xFFC2410C)
-    "Dart" -> Color(0xFF0369A1)
-    "C", "C++" -> Color(0xFF334155)
-    "C#" -> Color(0xFF6D28D9)
-    "Markdown" -> Color(0xFF1E293B)
-    else -> Color(0xFF64748B)
-}
+/** One neutral hue keeps the palette at 3+1 and stays visible on both themes. */
+@Suppress("UNUSED_PARAMETER")
+fun languageDotColor(language: String?): Color = Color(0xFF7C8DA6)

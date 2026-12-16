@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,16 +42,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourcegrabber.app.core.FileEntry
+import com.sourcegrabber.app.core.GitHubMetaClient
 import com.sourcegrabber.app.core.HttpStatusException
+import com.sourcegrabber.app.core.RepoMeta
 import com.sourcegrabber.app.core.SourceException
 import com.sourcegrabber.app.core.SourceLoader
 import com.sourcegrabber.app.core.SourceRef
 import com.sourcegrabber.app.core.SourceSnapshot
 import com.sourcegrabber.app.core.SourceUrlParser
+import com.sourcegrabber.app.core.UrlConnectionTransport
 import com.sourcegrabber.app.data.PrefsStore
 import com.sourcegrabber.app.data.SessionStore
 import com.sourcegrabber.app.ui.BrowserScreen
 import com.sourcegrabber.app.ui.HomeScreen
+import com.sourcegrabber.app.ui.SearchScreen
 import com.sourcegrabber.app.ui.SourceGrabberTheme
 import com.sourcegrabber.app.ui.ViewerScreen
 import com.sourcegrabber.app.util.Exporter
@@ -109,6 +114,7 @@ fun extractUrlFromIntent(intent: Intent?): String? {
 private const val SCREEN_HOME = "home"
 private const val SCREEN_BROWSER = "browser"
 private const val SCREEN_VIEWER = "viewer"
+private const val SCREEN_SEARCH = "search"
 
 @Composable
 private fun AppRoot(
@@ -130,6 +136,9 @@ private fun AppRoot(
     var ref by remember { mutableStateOf<SourceRef?>(null) }
     var snapshot by remember { mutableStateOf<SourceSnapshot?>(null) }
     var selectedEntry by remember { mutableStateOf<FileEntry?>(null) }
+    var repoMeta by remember { mutableStateOf<RepoMeta?>(null) }
+    var viewerInitialLine by remember { mutableIntStateOf(0) }
+    var viewerReturnScreen by remember { mutableStateOf(SCREEN_BROWSER) }
 
     var loadingFetch by remember { mutableStateOf(false) }
     var loadingText by remember { mutableStateOf("") }
@@ -148,6 +157,7 @@ private fun AppRoot(
         val saved = withContext(Dispatchers.IO) { sessionStore.load() } ?: return@LaunchedEffect
         ref = saved.ref
         snapshot = saved.snapshot
+        loadRepoMeta(saved.ref)
     }
 
     LaunchedEffect(errorText) {
@@ -156,6 +166,18 @@ private fun AppRoot(
             snackbarHostState.showSnackbar(msg)
             errorText = null
         }
+    }
+
+    suspend fun loadRepoMeta(source: SourceRef) {
+        val ids = when (source) {
+            is SourceRef.GitHub -> source.owner to source.repo
+            is SourceRef.GitHubFile -> source.owner to source.repo
+            else -> return
+        }
+        val meta = withContext(Dispatchers.IO) {
+            runCatching { GitHubMetaClient(UrlConnectionTransport(), token).load(ids.first, ids.second) }.getOrNull()
+        }
+        if (meta != null) repoMeta = meta
     }
 
     fun startFetch(raw: String) {
@@ -167,6 +189,7 @@ private fun AppRoot(
             return
         }
         val sourceRef = parsed.getOrThrow()
+        repoMeta = null
         loadingFetch = true
         loadingText = "Đang lấy danh sách tệp…"
         scope.launch {
@@ -178,6 +201,7 @@ private fun AppRoot(
                 selectedEntry = null
                 screen = SCREEN_BROWSER
                 launch(Dispatchers.IO) { sessionStore.save(effective, snap) }
+                launch { loadRepoMeta(effective) }
                 prefs.addHistory(historySafeUrl(sourceRef.canonicalUrl()))
                 history = prefs.loadHistory()
                 if (snap.entries.isEmpty()) {
@@ -222,8 +246,8 @@ private fun AppRoot(
                         ref = currentRef,
                         snapshot = snap,
                         loader = loader,
-                        onProgress = { done, total -> scope.launch { zipProgress = done to total } },
-                        onFile = { path -> scope.launch { zipFile = path } },
+                        onProgress = { done, total -> zipProgress = done to total },
+                        onFile = { path -> zipFile = path },
                         isCancelled = { zipJob?.isCancelled == true },
                     )
                 }
@@ -270,7 +294,7 @@ private fun AppRoot(
                 SCREEN_BROWSER -> {
                     val snap = snapshot
                     if (snap == null) {
-                        screen = SCREEN_HOME
+                        LaunchedEffect(Unit) { screen = SCREEN_HOME }
                     } else {
                         BackHandler { screen = SCREEN_HOME }
                         BrowserScreen(
@@ -278,11 +302,40 @@ private fun AppRoot(
                             onBack = { screen = SCREEN_HOME },
                             onOpenFile = { entry ->
                                 selectedEntry = entry
+                                viewerReturnScreen = SCREEN_BROWSER
+                                viewerInitialLine = 0
                                 screen = SCREEN_VIEWER
                             },
                             onDownloadZip = { exportZip(shareAfter = false) },
                             onShareZip = { exportZip(shareAfter = true) },
                             zipBusy = zipProgress != null,
+                            onSearchAll = { screen = SCREEN_SEARCH },
+                            repoMeta = repoMeta,
+                        )
+                    }
+                }
+                SCREEN_SEARCH -> {
+                    val snap = snapshot
+                    val currentRef = ref
+                    if (snap == null || currentRef == null) {
+                        LaunchedEffect(Unit) { screen = SCREEN_HOME }
+                    } else {
+                        SearchScreen(
+                            snapshot = snap,
+                            ref = currentRef,
+                            loader = loader,
+                            onBack = { screen = SCREEN_BROWSER },
+                            onOpenHit = { hit ->
+                                val entry = snap.entries.firstOrNull { it.path == hit.path }
+                                if (entry == null) {
+                                    errorText = "Không tìm thấy tệp trong danh sách."
+                                } else {
+                                    selectedEntry = entry
+                                    viewerInitialLine = hit.lineNumber
+                                    viewerReturnScreen = SCREEN_SEARCH
+                                    screen = SCREEN_VIEWER
+                                }
+                            },
                         )
                     }
                 }
@@ -290,13 +343,20 @@ private fun AppRoot(
                     val entry = selectedEntry
                     val currentRef = ref
                     if (entry == null || currentRef == null) {
-                        screen = SCREEN_BROWSER
+                        LaunchedEffect(Unit) { screen = SCREEN_BROWSER }
                     } else {
-                        BackHandler { screen = SCREEN_BROWSER }
+                        BackHandler {
+                            screen = viewerReturnScreen
+                            viewerInitialLine = 0
+                        }
                         ViewerScreen(
                             entry = entry,
                             fetchContent = { e -> loader.fetchContent(currentRef, e) },
-                            onBack = { screen = SCREEN_BROWSER },
+                            onBack = {
+                                screen = viewerReturnScreen
+                                viewerInitialLine = 0
+                            },
+                            initialLine = viewerInitialLine,
                         )
                     }
                 }

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -83,11 +85,14 @@ fun ViewerScreen(
     entry: FileEntry,
     fetchContent: suspend (FileEntry) -> FileContent,
     onBack: () -> Unit,
+    initialLine: Int = 0,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val dark = isSystemInDarkTheme()
+    val palette = if (dark) CodePalette.dark else CodePalette.light
 
     var content by remember(entry.path) { mutableStateOf<FileContent?>(null) }
     var error by remember(entry.path) { mutableStateOf<String?>(null) }
@@ -129,6 +134,12 @@ fun ViewerScreen(
         } else {
             lines = emptyList()
             truncated = false
+        }
+    }
+
+    LaunchedEffect(lines.size, initialLine) {
+        if (initialLine in 1..lines.size) {
+            listState.scrollToItem((initialLine - 1).coerceIn(0, lines.size - 1))
         }
     }
 
@@ -307,6 +318,7 @@ fun ViewerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -315,8 +327,13 @@ fun ViewerScreen(
                             scope.launch {
                                 val fullText = withContext(Dispatchers.IO) { c.text ?: "" }
                                 withContext(Dispatchers.Main) {
-                                    clipboard.setText(AnnotatedString(fullText))
-                                    toast("Đã chép toàn bộ tệp")
+                                    if (fullText.length > 1_000_000) {
+                                        toast("Tệp quá lớn — dùng Tải xuống")
+                                    } else {
+                                        runCatching { clipboard.setText(AnnotatedString(fullText)) }
+                                            .onSuccess { toast("Đã chép toàn bộ tệp") }
+                                            .onFailure { toast("Không sao chép được") }
+                                    }
                                 }
                             }
                         }
@@ -339,16 +356,16 @@ fun ViewerScreen(
                             onClick = { wrap = !wrap },
                             label = { Text("Xuống dòng") },
                         )
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
                         OutlinedButton(
                             onClick = { fontSize = (fontSize - 1f).coerceAtLeast(9f) },
-                            modifier = Modifier.size(44.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
                         ) { Text("A−", fontSize = 13.sp) }
                         OutlinedButton(
                             onClick = { fontSize = (fontSize + 1f).coerceAtMost(18f) },
-                            modifier = Modifier.size(44.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
                         ) { Text("A+", fontSize = 13.sp) }
                     }
 
@@ -424,7 +441,7 @@ fun ViewerScreen(
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                val annotated = remember(line, query) { highlightLine(line, query.trim()) }
+                                val annotated = remember(line, query, dark) { highlightLine(line, query.trim(), palette) }
                                 if (wrap) {
                                     Text(
                                         annotated,

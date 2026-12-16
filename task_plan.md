@@ -16,7 +16,7 @@ Tính năng: dán link (GitHub repo/tree/blob, raw, web, .zip) -> cây tệp + t
 # Plan Round 2: hoàn thiện + bổ sung (Feature/Polish, turbo 20 agents)
 Contract v1: `core/Models.kt` frozen — không đổi. Facade `core/SourceLoader.kt` giữ nguyên API.
 Check: CI `./gradlew testDebugUnitTest assembleDebug` + job release R8.
-## Wave 1 (12 agents, file ownership rời nhau)
+## Wave 1 (12 agents, file ownership rời nhau) — done, commit 4157056
 - R2-T1 | A1 | files: MainActivity.kt, AndroidManifest.xml, res/xml/shortcuts.xml | share-intent + launcher shortcuts + initial_url | status: doing
 - R2-T2 | A2 | files: core/SourceSearch.kt, test/SourceSearchTest.kt | tìm nội dung toàn snapshot (coroutine, giới hạn 2MB/tệp) | status: doing
 - R2-T3 | A3 | files: core/GitHubMeta.kt, test/GitHubMetaTest.kt | metadata repo (stars/description/license) | status: doing
@@ -29,13 +29,19 @@ Check: CI `./gradlew testDebugUnitTest assembleDebug` + job release R8.
 - R2-T10 | A10 | files: util/Exporter.kt | manifest.json + onFile + cancel | status: doing
 - R2-R1 | reader | audit antislop-ui 5 file UI | status: doing
 - R2-R2 | reader | audit runtime Android/lifecycle/FileProvider | status: doing
-## Wave 2 (sau khi merge + CI)
-- R2-T11 | search UI: ui/SearchScreen.kt + MainActivity + Viewer initialLine | depends: T2,T5
-- R2-T12 | MainActivity: khôi phục phiên + tiến trình xuất ZIP theo tệp/huỷ | depends: T1,T8,T10
-- R2-T13 | accessibility pass (contentDescription, touch target, semantics) toàn UI | depends: T11
-- R2-T14 | CI: job release R8 + lint (không chặn) + artifact | depends: merge wave 1
-- R2-T15 | icon monochrome Android 13 + splash values-v31 | depends: -
-- R2-T16 | core/UrlSafety.kt (historySafeUrl tách khỏi MainActivity) + test | depends: T12
-- R2-T17 | README/docs kiến trúc + tính năng + build | depends: merge
-- R2-R3/R4 | reader verify compile-risk + performance/memory | depends: merge wave 2
-Critical path: wave1 merge -> CI -> T11 -> T12 -> T13 -> final CI -> APK Desktop.
+## Wave 2 — done (chưa commit)
+- R2-T11 search UI + MainActivity routing + Viewer initialLine: done
+- R2-T12 session restore + ZIP progress/cancel: done
+- R2-T13 accessibility/touch target pass: done (Home/Viewer, contentDescription)
+- R2-T14 CI release + lint: done
+- R2-T15 monochrome icon + splash v31: done
+- R2-T16 UrlSafety tách riêng: hoãn (historySafeUrl vẫn ở MainActivity)
+- R2-T17 README + ARCHITECTURE: done
+- B1 viewer dark/toolbar/clipboard cap: done; B2 browser stats/filter-empty: done; B3 home header/targets/divider: done
+- B4 metadata repo card (GitHubMetaClient + RepoMeta trong MainActivity/BrowserScreen): done
+- R1 antislop 15 findings: đã sửa 1-15 (Components.kt còn là dead code)
+- R2-R2 reader: không trả kết quả, coi như bỏ
+## Kiểm tra
+- CI chạy sau commit wave 2; cần xanh build + release (lint advisory).
+- Chưa chạy trên thiết bị thật/emulator (không có SDK cục bộ).
+Critical path: commit wave 2 -> CI xanh -> tải APK debug -> cập nhật Desktop\SourceGrabber-debug.apk.

@@ -4,8 +4,8 @@
         android:enabled="true"
         android:icon="@drawable/ic_code"
         android:shortcutId="github_sample"
-        android:shortcutLongLabel="GitHub repo mẫu"
-        android:shortcutShortLabel="GitHub repo mẫu">
+        android:shortcutLongLabel="@string/shortcut_github_label"
+        android:shortcutShortLabel="@string/shortcut_github_label">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="com.sourcegrabber.app.MainActivity"
@@ -18,8 +18,8 @@
         android:enabled="true"
         android:icon="@drawable/ic_link"
         android:shortcutId="webpage"
-        android:shortcutLongLabel="Trang web"
-        android:shortcutShortLabel="Trang web">
+        android:shortcutLongLabel="@string/shortcut_web_label"
+        android:shortcutShortLabel="@string/shortcut_web_label">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="com.sourcegrabber.app.MainActivity"
@@ -32,8 +32,8 @@
         android:enabled="true"
         android:icon="@drawable/ic_archive"
         android:shortcutId="zip_file"
-        android:shortcutLongLabel="File ZIP"
-        android:shortcutShortLabel="File ZIP">
+        android:shortcutLongLabel="@string/shortcut_zip_label"
+        android:shortcutShortLabel="@string/shortcut_zip_label">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="com.sourcegrabber.app.MainActivity"

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.sourcegrabber.app.R
 import com.sourcegrabber.app.core.FileEntry
 import com.sourcegrabber.app.core.FileKind
+import com.sourcegrabber.app.core.RepoMeta
 import com.sourcegrabber.app.core.SourceSnapshot
 import com.sourcegrabber.app.core.TextUtils
 
@@ -71,6 +72,8 @@ fun BrowserScreen(
     onDownloadZip: () -> Unit,
     onShareZip: () -> Unit,
     zipBusy: Boolean,
+    onSearchAll: (() -> Unit)? = null,
+    repoMeta: RepoMeta? = null,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -86,6 +89,7 @@ fun BrowserScreen(
 
     val topLanguages = remember(snapshot) {
         snapshot.entries
+            .filter { langOf(it.path).let { lang -> lang != "Text" && lang != "Khác" } }
             .groupingBy { langOf(it.path) }
             .eachCount()
             .entries
@@ -103,6 +107,7 @@ fun BrowserScreen(
         snapshot.entries
             .filter { it.kind == FileKind.TEXT }
             .map { TextUtils.languageFor(it.path) }
+            .filter { it != "Text" && it != "Khác" }
             .distinct()
             .size
     }
@@ -178,6 +183,11 @@ fun BrowserScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 4.dp),
                         )
+                    }
+                    if (onSearchAll != null) {
+                        IconButton(onClick = onSearchAll) {
+                            Icon(painterResource(R.drawable.ic_code), contentDescription = "Tìm trong toàn bộ mã nguồn")
+                        }
                     }
                     IconButton(onClick = {
                         try {
@@ -264,6 +274,40 @@ fun BrowserScreen(
                 )
                 StatChip("$languages ngôn ngữ", Modifier.weight(1f))
                 if (binaryCount > 0) StatChip("$binaryCount nhị phân", Modifier.weight(1f))
+            }
+
+            val meta = repoMeta
+            if (meta != null && (!meta.description.isNullOrBlank() || meta.stars > 0)) {
+                val details = buildList {
+                    if (meta.stars > 0) add("${formatStars(meta.stars)} sao")
+                    if (!meta.language.isNullOrBlank()) add(meta.language.orEmpty())
+                    if (!meta.license.isNullOrBlank()) add(meta.license.orEmpty())
+                }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        if (!meta.description.isNullOrBlank()) {
+                            Text(
+                                meta.description.orEmpty(),
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (details.isNotEmpty()) {
+                            Text(
+                                details.joinToString(" · "),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = if (meta.description.isNullOrBlank()) 0.dp else 4.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             if (snapshot.truncated) {
@@ -417,14 +461,33 @@ fun BrowserScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                         )
+                        Spacer(Modifier.size(8.dp))
+                        TextButton(onClick = onBack) { Text("Quay lại") }
                     }
                 }
             } else if (filtered.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        "Không có tệp nào khớp “$query”.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val activeFilters = buildList {
+                            if (query.isNotBlank()) add("tìm kiếm “${query.trim()}”")
+                            if (selectedLanguage != null) add("ngôn ngữ $selectedLanguage")
+                            if (textOnly) add("chỉ văn bản")
+                        }
+                        Text(
+                            if (activeFilters.isNotEmpty()) {
+                                "Không có tệp nào khớp bộ lọc: ${activeFilters.joinToString(", ")}."
+                            } else {
+                                "Không có tệp nào khớp."
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        TextButton(onClick = {
+                            query = ""
+                            selectedLanguage = null
+                            textOnly = false
+                        }) { Text("Xoá bộ lọc") }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -470,6 +533,9 @@ fun BrowserScreen(
         }
     }
 }
+
+private fun formatStars(stars: Int): String =
+    if (stars >= 1000) String.format(java.util.Locale.US, "%.1fk", stars / 1000f) else stars.toString()
 
 @Composable
 private fun StatChip(text: String, modifier: Modifier = Modifier) {
