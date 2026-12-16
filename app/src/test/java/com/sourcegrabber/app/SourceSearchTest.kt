@@ -76,6 +76,6 @@ class SourceSearchTest {
                 synchronized(progress) { progress += p.scanned to p.total }
             }
         assertEquals(listOf("b.kt"), hits.map { it.path })
-        assertEquals(listOf(1 to 2, 2 to 2), progress.sorted())
+        assertEquals(listOf(1 to 2, 2 to 2), progress.sortedWith(compareBy({ it.first }, { it.second })))
     }
 }
