@@ -76,7 +76,7 @@ class GitLabClientTest {
         val page1 = (1..100).joinToString(",") { """{"path":"f%03d.txt","type":"blob","mode":"100644","id":"x"}""".format(it) }
         val page2 = """{"path":"z.txt","type":"blob","mode":"100644","id":"y"}"""
         val fake = FakeTransport { url ->
-            if (url.contains("page=1")) "[$page1]".toByteArray() else "[$page2]".toByteArray()
+            if (url.contains("&page=1")) "[$page1]".toByteArray() else "[$page2]".toByteArray()
         }
         val snap = GitLabClient(fake).load(SourceRef.GitLab("gitlab.com", "g/p", "main"))
         assertEquals(101, snap.entries.size)
