@@ -151,6 +151,18 @@ private fun AppRoot(
     var pendingUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var consumedNonce by rememberSaveable { mutableStateOf(-1L) }
 
+    suspend fun loadRepoMeta(source: SourceRef) {
+        val ids = when (source) {
+            is SourceRef.GitHub -> source.owner to source.repo
+            is SourceRef.GitHubFile -> source.owner to source.repo
+            else -> return
+        }
+        val meta = withContext(Dispatchers.IO) {
+            runCatching { GitHubMetaClient(UrlConnectionTransport(), token).load(ids.first, ids.second) }.getOrNull()
+        }
+        if (meta != null) repoMeta = meta
+    }
+
     // Rotation/process recreation: bring back the repo the user was browsing.
     LaunchedEffect(Unit) {
         if (!restoreSession || screen != SCREEN_BROWSER) return@LaunchedEffect
@@ -166,18 +178,6 @@ private fun AppRoot(
             snackbarHostState.showSnackbar(msg)
             errorText = null
         }
-    }
-
-    suspend fun loadRepoMeta(source: SourceRef) {
-        val ids = when (source) {
-            is SourceRef.GitHub -> source.owner to source.repo
-            is SourceRef.GitHubFile -> source.owner to source.repo
-            else -> return
-        }
-        val meta = withContext(Dispatchers.IO) {
-            runCatching { GitHubMetaClient(UrlConnectionTransport(), token).load(ids.first, ids.second) }.getOrNull()
-        }
-        if (meta != null) repoMeta = meta
     }
 
     fun startFetch(raw: String) {
