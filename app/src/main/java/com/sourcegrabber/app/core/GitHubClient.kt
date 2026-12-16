@@ -32,14 +32,134 @@ class GitHubClient(
                 "${Urls.encodeSegment(branch)}?recursive=1",
             apiHeaders(token),
         )
+        val initialEntries = parseTreeJson(json, ref.owner, ref.repo, branch, subPath)
+        val initialTruncated = parseTreeTruncated(json)
+        var entries = initialEntries
+        var truncated = initialTruncated
+        if (initialTruncated || initialEntries.isEmpty()) {
+            val (bfsEntries, bfsTruncated, bfsRootOk) =
+                fetchTreeBfs(ref.owner, ref.repo, branch, subPath)
+            if (bfsRootOk) {
+                entries = bfsEntries
+                truncated = bfsTruncated
+            } else {
+                truncated = true
+            }
+        }
         return SourceSnapshot(
             displayName = ref.repo,
             sourceUrl = ref.copy(branch = branch, subPath = subPath).canonicalUrl(),
-            entries = parseTreeJson(json, ref.owner, ref.repo, branch, subPath),
+            entries = entries,
             resolvedBranch = branch,
             resolvedSubPath = subPath,
-            truncated = parseTreeTruncated(json),
+            truncated = truncated,
         )
+    }
+
+    private data class BfsResult(
+        val entries: List<FileEntry>,
+        val truncated: Boolean,
+        val rootOk: Boolean,
+    )
+
+    private fun fetchTreeBfs(
+        owner: String,
+        repo: String,
+        branch: String,
+        subPath: String,
+    ): BfsResult {
+        val prefix = subPath.trim('/').let { if (it.isBlank()) "" else "$it/" }
+        val entries = mutableListOf<FileEntry>()
+        val seenPaths = mutableSetOf<String>()
+        val seenShas = mutableSetOf<String>()
+        val queue = ArrayDeque<Pair<String, String>>()
+        queue.addLast(branch to "")
+        var truncated = false
+        var requests = 0
+        var rootOk = true
+        var isRoot = true
+        while (queue.isNotEmpty()) {
+            if (requests >= MAX_TREE_REQUESTS || entries.size >= MAX_TREE_ENTRIES) {
+                truncated = true
+                break
+            }
+            val (sha, dirPrefix) = queue.removeFirst()
+            if (!seenShas.add(sha)) continue
+            requests++
+            val json = runCatching {
+                transport.getText(
+                    "https://api.github.com/repos/$owner/$repo/git/trees/${Urls.encodeSegment(sha)}",
+                    apiHeaders(token),
+                )
+            }.getOrElse {
+                if (isRoot) rootOk = false else truncated = true
+                null
+            }
+            isRoot = false
+            if (json == null) {
+                if (!rootOk) break
+                continue
+            }
+            if (parseTreeTruncated(json)) truncated = true
+            val root = runCatching { JsonParser.parseString(json).asJsonObject }.getOrNull()
+            val tree = root?.get("tree")?.takeIf { it.isJsonArray }?.asJsonArray
+            if (tree == null) {
+                truncated = true
+                continue
+            }
+            for (element in tree) {
+                if (entries.size >= MAX_TREE_ENTRIES) {
+                    truncated = true
+                    break
+                }
+                if (!element.isJsonObject) continue
+                val obj = element.asJsonObject
+                fun str(key: String): String? =
+                    obj.get(key)?.let { if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else null }
+                        ?.takeIf { s -> s.isNotBlank() }
+                val name = str("path") ?: continue
+                val fullPath = dirPrefix + name
+                when (str("type")) {
+                    "blob" -> {
+                        val path = if (prefix.isEmpty()) {
+                            fullPath
+                        } else if (fullPath.startsWith(prefix)) {
+                            fullPath.removePrefix(prefix)
+                        } else {
+                            continue
+                        }
+                        if (path.isBlank() || !seenPaths.add(path)) continue
+                        val sizeEl = obj.get("size")
+                        val size = if (sizeEl != null && sizeEl.isJsonPrimitive &&
+                            sizeEl.asJsonPrimitive.isNumber
+                        ) {
+                            sizeEl.asLong
+                        } else {
+                            -1L
+                        }
+                        entries += FileEntry(
+                            path = path,
+                            size = size,
+                            kind = TextUtils.kindForPath(path),
+                            sourceUrl = rawUrl(owner, repo, branch, fullPath),
+                        )
+                    }
+                    "tree" -> {
+                        val childSha = str("sha") ?: continue
+                        if (childSha !in seenShas) {
+                            queue.addLast(childSha to "$fullPath/")
+                        }
+                    }
+                    else -> Unit // "commit" (submodule) and unknown: skip
+                }
+            }
+            if (entries.size >= MAX_TREE_ENTRIES && queue.isNotEmpty()) truncated = true
+            if (queue.isNotEmpty() && requests >= MAX_TREE_REQUESTS) truncated = true
+        }
+        if (queue.isNotEmpty() && (requests >= MAX_TREE_REQUESTS || entries.size >= MAX_TREE_ENTRIES)) {
+            truncated = true
+        }
+        return BfsResult(entries, truncated, rootOk)
     }
 
     fun loadFile(ref: SourceRef.GitHubFile): SourceSnapshot {
@@ -98,6 +218,8 @@ class GitHubClient(
     }
 
     companion object {
+        internal const val MAX_TREE_REQUESTS = 400
+        internal const val MAX_TREE_ENTRIES = 200_000
 
         fun apiHeaders(token: String?): Map<String, String> =
             if (token.isNullOrBlank()) {

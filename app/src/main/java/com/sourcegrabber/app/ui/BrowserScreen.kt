@@ -3,8 +3,11 @@ package com.sourcegrabber.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,6 +78,8 @@ fun BrowserScreen(
     zipBusy: Boolean,
     onSearchAll: (() -> Unit)? = null,
     repoMeta: RepoMeta? = null,
+    onOpenReadme: ((FileEntry) -> Unit)? = null,
+    onExportSelected: ((Set<String>) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -83,6 +89,13 @@ fun BrowserScreen(
     var sortExpanded by remember { mutableStateOf(false) }
     var selectedLanguage by remember(snapshot.sourceUrl) { mutableStateOf<String?>(null) }
     var textOnly by remember(snapshot.sourceUrl) { mutableStateOf(false) }
+    var selectionMode by remember(snapshot.sourceUrl) { mutableStateOf(false) }
+    var selectedPaths by remember(snapshot.sourceUrl) { mutableStateOf<Set<String>>(emptySet()) }
+    fun exitSelection() { selectionMode = false; selectedPaths = emptySet() }
+    fun togglePath(path: String) {
+        selectedPaths = if (path in selectedPaths) selectedPaths - path else selectedPaths + path
+    }
+    BackHandler(enabled = selectionMode) { exitSelection() }
 
     fun langOf(path: String): String =
         TextUtils.languageFor(path).ifBlank { "Khác" }
@@ -154,7 +167,14 @@ fun BrowserScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
+                    if (selectionMode) {
+                        Text(
+                            "${selectedPaths.size} tệp đã chọn",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    } else Column {
                         Text(
                             snapshot.displayName,
                             maxLines = 1,
@@ -171,11 +191,24 @@ fun BrowserScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_back), contentDescription = "Quay lại")
+                    if (selectionMode) {
+                        IconButton(onClick = { exitSelection() }) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Thoát chọn")
+                        }
+                    } else {
+                        IconButton(onClick = onBack) {
+                            Icon(painterResource(R.drawable.ic_back), contentDescription = "Quay lại")
+                        }
                     }
                 },
                 actions = {
+                    if (selectionMode) {
+                        val filteredPaths = filtered.map { it.path }.toSet()
+                        val allFilteredSelected = filteredPaths.isNotEmpty() && filteredPaths.all { it in selectedPaths }
+                        TextButton(onClick = {
+                            selectedPaths = if (allFilteredSelected) selectedPaths - filteredPaths else selectedPaths + filteredPaths
+                        }) { Text(if (allFilteredSelected) "Bỏ chọn" else "Tất cả") }
+                    } else {
                     if (snapshot.resolvedBranch != null) {
                         Text(
                             snapshot.resolvedBranch,
@@ -200,6 +233,7 @@ fun BrowserScreen(
                     }) {
                         Icon(painterResource(R.drawable.ic_external), contentDescription = "Mở link gốc")
                     }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -207,7 +241,23 @@ fun BrowserScreen(
             )
         },
         bottomBar = {
-            Surface(
+            if (selectionMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 6.dp,
+                ) {
+                    Button(
+                        onClick = {
+                            val paths = selectedPaths
+                            onExportSelected?.invoke(paths)
+                            exitSelection()
+                        },
+                        enabled = selectedPaths.isNotEmpty() && onExportSelected != null,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) { Text("Xuất mục đã chọn (${selectedPaths.size})") }
+                }
+            } else Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 6.dp,
             ) {
@@ -439,6 +489,9 @@ fun BrowserScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        if (onOpenReadme != null) {
+                            TextButton(onClick = { onOpenReadme(readmeEntry) }) { Text("Xem Markdown") }
+                        }
                         TextButton(onClick = { onOpenFile(readmeEntry) }) { Text("Mở") }
                     }
                 }
@@ -524,7 +577,21 @@ fun BrowserScreen(
                             }
                         }
                         items(files, key = { it.path }) { entry ->
-                            FileRow(entry = entry, onClick = { onOpenFile(entry) })
+                            FileRow(
+                                entry = entry,
+                                selectionMode = selectionMode,
+                                checked = entry.path in selectedPaths,
+                                onClick = {
+                                    if (selectionMode) togglePath(entry.path) else onOpenFile(entry)
+                                },
+                                onLongClick = {
+                                    if (!selectionMode) {
+                                        selectionMode = true
+                                        selectedPaths = selectedPaths + entry.path
+                                    } else togglePath(entry.path)
+                                },
+                                onCheckedChange = { togglePath(entry.path) },
+                            )
                         }
                     }
                     item { Spacer(Modifier.size(12.dp)) }
@@ -555,15 +622,23 @@ private fun StatChip(text: String, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(entry: FileEntry, onClick: () -> Unit) {
+private fun FileRow(
+    entry: FileEntry,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+    selectionMode: Boolean = false,
+    checked: Boolean = false,
+    onCheckedChange: (Boolean) -> Unit = {},
+) {
     val language = TextUtils.languageFor(entry.path)
     val fileName = entry.path.substringAfterLast('/')
     val parent = entry.path.substringBeforeLast('/', "")
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         shape = RoundedCornerShape(12.dp),
@@ -572,7 +647,9 @@ private fun FileRow(entry: FileEntry, onClick: () -> Unit) {
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            if (selectionMode) {
+                Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+            } else Box(
                 modifier = Modifier
                     .size(10.dp)
                     .background(languageDotColor(language), CircleShape),

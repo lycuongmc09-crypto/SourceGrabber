@@ -59,6 +59,7 @@ import com.sourcegrabber.app.data.PrefsStore
 import com.sourcegrabber.app.data.SessionStore
 import com.sourcegrabber.app.ui.BrowserScreen
 import com.sourcegrabber.app.ui.HomeScreen
+import com.sourcegrabber.app.ui.MarkdownScreen
 import com.sourcegrabber.app.ui.SearchScreen
 import com.sourcegrabber.app.ui.SourceGrabberTheme
 import com.sourcegrabber.app.ui.ViewerScreen
@@ -113,6 +114,9 @@ private const val TRAILING_URL_PUNCTUATION = ",.;)]}'\""
 fun extractUrlFromIntent(intent: Intent?): String? {
     if (intent == null) return null
     intent.getStringExtra("initial_url")?.takeIf { it.isNotBlank() }?.let { return it.trim() }
+    if (intent.data?.scheme.equals("sourcegrabber", ignoreCase = true)) {
+        intent.data?.getQueryParameter("url")?.takeIf { it.isNotBlank() }?.let { return it.trim() }
+    }
     if (intent.action != Intent.ACTION_SEND) return null
     val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
     return SharedUrlRegex.find(text)?.value?.trimEnd { it in TRAILING_URL_PUNCTUATION }
@@ -122,6 +126,7 @@ private const val SCREEN_HOME = "home"
 private const val SCREEN_BROWSER = "browser"
 private const val SCREEN_VIEWER = "viewer"
 private const val SCREEN_SEARCH = "search"
+private const val SCREEN_README = "readme"
 
 @Composable
 private fun AppRoot(
@@ -146,6 +151,9 @@ private fun AppRoot(
     var repoMeta by remember { mutableStateOf<RepoMeta?>(null) }
     var viewerInitialLine by remember { mutableIntStateOf(0) }
     var viewerReturnScreen by remember { mutableStateOf(SCREEN_BROWSER) }
+    var readmeTitle by remember { mutableStateOf("README") }
+    var readmeText by remember { mutableStateOf("") }
+    var readmeLoading by remember { mutableStateOf(false) }
 
     var loadingFetch by remember { mutableStateOf(false) }
     var loadingText by remember { mutableStateOf("") }
@@ -276,9 +284,9 @@ private fun AppRoot(
         startFetch(url)
     }
 
-    fun exportZip(shareAfter: Boolean) {
+    fun exportZip(shareAfter: Boolean, overrideSnapshot: SourceSnapshot? = null) {
         val currentRef = ref ?: return
-        val snap = snapshot ?: return
+        val snap = overrideSnapshot ?: snapshot ?: return
         if (zipJob != null) return
         zipFile = ""
         zipProgress = 0 to snap.entries.size
@@ -301,7 +309,7 @@ private fun AppRoot(
                 withContext(Dispatchers.Main) {
                     val warnings = buildList {
                         if (built.failed > 0) add("Thiếu ${built.failed} tệp do lỗi tải")
-                        if (snap.truncated) add("danh sách gốc bị GitHub cắt ngắn — ZIP có thể thiếu tệp")
+                        if (snap.truncated) add("danh sách gốc bị cắt ngắn — ZIP có thể thiếu tệp")
                     }
                     if (shareAfter) {
                         pendingShareFile = built.file
@@ -365,6 +373,51 @@ private fun AppRoot(
                             zipBusy = zipProgress != null,
                             onSearchAll = { screen = SCREEN_SEARCH },
                             repoMeta = repoMeta,
+                            onExportSelected = { paths ->
+                                if (paths.isNotEmpty()) {
+                                    val subset = snap.copy(entries = snap.entries.filter { it.path in paths })
+                                    exportZip(shareAfter = false, overrideSnapshot = subset)
+                                }
+                            },
+                            onOpenReadme = { readmeEntry ->
+                                val currentRef = ref
+                                if (currentRef != null) {
+                                    readmeTitle = readmeEntry.path.substringAfterLast('/')
+                                    readmeText = ""
+                                    readmeLoading = true
+                                    screen = SCREEN_README
+                                    scope.launch {
+                                        try {
+                                            val content = withContext(Dispatchers.IO) {
+                                                loader.fetchContent(currentRef, readmeEntry)
+                                            }
+                                            readmeText = content.text ?: "README không phải tệp văn bản."
+                                        } catch (e: Exception) {
+                                            readmeText = "Không tải được README: ${friendlyError(e)}"
+                                        } finally {
+                                            readmeLoading = false
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+                SCREEN_README -> {
+                    BackHandler { screen = SCREEN_BROWSER }
+                    if (readmeLoading) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.size(12.dp))
+                                Text("Đang tải README…")
+                            }
+                        }
+                    } else {
+                        MarkdownScreen(
+                            title = readmeTitle,
+                            markdown = readmeText,
+                            onBack = { screen = SCREEN_BROWSER },
                         )
                     }
                 }

@@ -3,12 +3,14 @@ package com.sourcegrabber.app
 import com.sourcegrabber.app.core.FileContent
 import com.sourcegrabber.app.core.FileEntry
 import com.sourcegrabber.app.core.FileKind
+import com.sourcegrabber.app.core.SearchOptions
 import com.sourcegrabber.app.core.SourceException
 import com.sourcegrabber.app.core.SourceSearcher
 import com.sourcegrabber.app.core.SourceSnapshot
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.nio.charset.StandardCharsets
 
@@ -77,5 +79,52 @@ class SourceSearchTest {
             }
         assertEquals(listOf("b.kt"), hits.map { it.path })
         assertEquals(listOf(1 to 2, 2 to 2), progress.sortedWith(compareBy({ it.first }, { it.second })))
+    }
+
+    @Test fun caseSensitiveHitAndMiss() = runBlocking {
+        val s = searcher(mapOf("a.kt" to "Hello\nHELLO\nhello"))
+        assertEquals(listOf(1), s.search(snapshot(entry("a.kt")), "Hello", options = SearchOptions(caseSensitive = true)).map { it.lineNumber })
+        assertEquals(listOf(3), s.search(snapshot(entry("a.kt")), "hello", options = SearchOptions(caseSensitive = true)).map { it.lineNumber })
+        assertTrue(s.search(snapshot(entry("a.kt")), "hELLo", options = SearchOptions(caseSensitive = true)).isEmpty())
+    }
+
+    @Test fun defaultCaseInsensitiveWithOptions() = runBlocking {
+        val hits = searcher(mapOf("a.kt" to "NEEDLE x")).search(snapshot(entry("a.kt")), "needle", options = SearchOptions())
+        assertEquals(1, hits.size)
+        assertEquals(1, hits[0].lineNumber)
+    }
+
+    @Test fun regexPattern() = runBlocking {
+        val hits = searcher(mapOf("a.kt" to "abc123\nabc\nxyz123")).search(snapshot(entry("a.kt")), "[a-z]+[0-9]+", options = SearchOptions(regex = true))
+        assertEquals(listOf(1, 3), hits.map { it.lineNumber })
+    }
+
+    @Test fun invalidRegexThrowsSourceException() = runBlocking {
+        try {
+            searcher(mapOf("a.kt" to "x")).search(snapshot(entry("a.kt")), "([", options = SearchOptions(regex = true))
+            fail("expected SourceException")
+        } catch (e: SourceException) {
+            assertEquals("Biểu thức chính quy không hợp lệ", e.message)
+        }
+    }
+
+    @Test fun wholeWordExcludesSubstring() = runBlocking {
+        val hits = searcher(mapOf("a.kt" to "cat\nconcatenate\ncat, dog\n_cat\ncat1")).search(snapshot(entry("a.kt")), "cat", options = SearchOptions(wholeWord = true))
+        assertEquals(listOf(1, 3), hits.map { it.lineNumber })
+    }
+
+    @Test fun regexPlusWholeWord() = runBlocking {
+        val hits = searcher(mapOf("a.kt" to "ab12\nxab12\nab12x\nab")).search(snapshot(entry("a.kt")), "ab[0-9]+", options = SearchOptions(regex = true, wholeWord = true))
+        assertEquals(listOf(1), hits.map { it.lineNumber })
+    }
+
+    @Test fun blankQueryWithOptionsEmpty() = runBlocking {
+        assertTrue(searcher(mapOf("a.kt" to "needle")).search(snapshot(entry("a.kt")), "  ", options = SearchOptions(regex = true, wholeWord = true, caseSensitive = true)).isEmpty())
+        assertTrue(searcher(mapOf("a.kt" to "needle")).search(snapshot(entry("a.kt")), "", options = SearchOptions(regex = true)).isEmpty())
+    }
+
+    @Test fun literalEscapesRegexChars() = runBlocking {
+        val hits = searcher(mapOf("a.kt" to "a.b\naxb")).search(snapshot(entry("a.kt")), "a.b")
+        assertEquals(listOf(1), hits.map { it.lineNumber })
     }
 }

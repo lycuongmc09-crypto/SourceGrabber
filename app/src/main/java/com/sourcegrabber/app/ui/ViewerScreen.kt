@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,10 +71,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourcegrabber.app.R
 import com.sourcegrabber.app.friendlyError
+import com.sourcegrabber.app.core.CodeHighlighter
 import com.sourcegrabber.app.core.FileContent
 import com.sourcegrabber.app.core.FileEntry
 import com.sourcegrabber.app.core.FileKind
 import com.sourcegrabber.app.core.TextUtils
+import com.sourcegrabber.app.core.TokenSpan
+import com.sourcegrabber.app.core.TokenType
 import com.sourcegrabber.app.util.Exporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -81,6 +85,56 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_PREVIEW_LINES = 20_000
 private const val PREVIEW_BYTES = 2 * 1024 * 1024
+private const val MAX_HIGHLIGHT_LINES = 5_000
+
+private fun spanColor(type: TokenType, palette: CodePalette): androidx.compose.ui.graphics.Color =
+    when (type) {
+        TokenType.COMMENT -> palette.comment
+        TokenType.STRING -> palette.string
+        TokenType.NUMBER -> palette.number
+        TokenType.KEYWORD, TokenType.TYPE, TokenType.TAG -> palette.keyword
+        TokenType.ANNOTATION -> palette.keyword
+        TokenType.ATTRIBUTE, TokenType.PUNCTUATION -> palette.plain
+    }
+
+/** Maps whole-text token spans onto per-line annotated strings (first [MAX_HIGHLIGHT_LINES]). */
+private fun buildHighlightedLines(
+    lines: List<String>,
+    spans: List<TokenSpan>,
+    palette: CodePalette,
+): List<AnnotatedString> {
+    val result = ArrayList<AnnotatedString>(lines.size)
+    var spanIndex = 0
+    var offset = 0
+    for (line in lines) {
+        val lineEnd = offset + line.length
+        val builder = AnnotatedString.Builder(line)
+        while (spanIndex < spans.size && spans[spanIndex].end <= offset) spanIndex++
+        var i = spanIndex
+        while (i < spans.size && spans[i].start < lineEnd) {
+            val span = spans[i]
+            val start = (span.start - offset).coerceIn(0, line.length)
+            val end = (span.end - offset).coerceIn(0, line.length)
+            if (start < end) builder.addStyle(SpanStyle(color = spanColor(span.type, palette)), start, end)
+            i++
+        }
+        result += builder.toAnnotatedString()
+        offset = lineEnd + 1
+    }
+    return result
+}
+
+private fun withSearchHighlight(base: AnnotatedString?, line: String, query: String): AnnotatedString {
+    if (query.isBlank()) return base ?: AnnotatedString(line)
+    val builder = AnnotatedString.Builder()
+    builder.append(base ?: AnnotatedString(line))
+    var idx = line.indexOf(query, ignoreCase = true)
+    while (idx >= 0) {
+        builder.addStyle(SpanStyle(background = androidx.compose.ui.graphics.Color(0xFFFDE68A), color = androidx.compose.ui.graphics.Color(0xFF1F2937)), idx, minOf(idx + query.length, line.length))
+        idx = line.indexOf(query, idx + maxOf(query.length, 1), ignoreCase = true)
+    }
+    return builder.toAnnotatedString()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,6 +177,7 @@ fun ViewerScreen(
     // Build preview lines off the main thread, from at most PREVIEW_BYTES decoded
     // on IO — never decode+split a whole (up to 64MB) file during composition.
     var lines by remember(entry.path) { mutableStateOf<List<String>>(emptyList()) }
+    var highlightedLines by remember(entry.path) { mutableStateOf<List<AnnotatedString>>(emptyList()) }
     var truncated by remember(entry.path) { mutableStateOf(false) }
     LaunchedEffect(content) {
         val c = content ?: return@LaunchedEffect
@@ -137,6 +192,20 @@ fun ViewerScreen(
         } else {
             lines = emptyList()
             truncated = false
+        }
+    }
+
+    LaunchedEffect(lines, dark, entry.path) {
+        if (lines.isEmpty()) {
+            highlightedLines = emptyList()
+            return@LaunchedEffect
+        }
+        val source = lines
+        val language = TextUtils.languageFor(entry.path)
+        highlightedLines = withContext(Dispatchers.IO) {
+            val capped = if (source.size > MAX_HIGHLIGHT_LINES) source.subList(0, MAX_HIGHLIGHT_LINES) else source
+            val spans = CodeHighlighter.highlight(capped.joinToString("\n"), language)
+            buildHighlightedLines(capped, spans, palette)
         }
     }
 
@@ -274,44 +343,27 @@ fun ViewerScreen(
                     }
                 }
                 c.entry.kind == FileKind.BINARY || c.text == null -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Card(modifier = Modifier.padding(20.dp)) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Icon(
-                                    painterResource(R.drawable.ic_file),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(52.dp),
-                                )
-                                Spacer(Modifier.size(12.dp))
-                                Text("Tệp nhị phân", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                                Text(
-                                    "${TextUtils.formatSize(c.bytes.size.toLong())} • ${TextUtils.languageFor(entry.path)}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
-                                )
-                                Spacer(Modifier.size(6.dp))
-                                Text(
-                                    "Không xem trước được — tải xuống để dùng.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
-                                )
-                                Spacer(Modifier.size(16.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(onClick = { downloadCurrent() }) {
-                                        Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.size(8.dp))
-                                        Text("Tải xuống")
-                                    }
-                                    OutlinedButton(onClick = { shareCurrent() }) {
-                                        Icon(painterResource(R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.size(8.dp))
-                                        Text("Chia sẻ")
-                                    }
-                                }
+                    Column(Modifier.fillMaxSize()) {
+                        BinaryPreview(
+                            bytes = c.bytes,
+                            path = entry.path,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Button(onClick = { downloadCurrent() }, modifier = Modifier.weight(1f)) {
+                                Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(8.dp))
+                                Text("Tải xuống")
+                            }
+                            OutlinedButton(onClick = { shareCurrent() }, modifier = Modifier.weight(1f)) {
+                                Icon(painterResource(R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(8.dp))
+                                Text("Chia sẻ")
                             }
                         }
                     }
@@ -447,7 +499,9 @@ fun ViewerScreen(
                                     maxLines = 1,
                                     softWrap = false,
                                 )
-                                val annotated = remember(line, query, dark) { highlightLine(line, query.trim(), palette) }
+                                val annotated = remember(highlightedLines, index, line, query) {
+                                    withSearchHighlight(highlightedLines.getOrNull(index), line, query.trim())
+                                }
                                 if (wrap) {
                                     Text(
                                         annotated,

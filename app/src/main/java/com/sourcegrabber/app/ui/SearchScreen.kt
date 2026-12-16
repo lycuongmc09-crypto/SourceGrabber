@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourcegrabber.app.R
 import com.sourcegrabber.app.core.SearchHit
+import com.sourcegrabber.app.core.SearchOptions
+import com.sourcegrabber.app.core.SourceException
 import com.sourcegrabber.app.core.SearchProgress
 import com.sourcegrabber.app.core.SourceLoader
 import com.sourcegrabber.app.core.SourceRef
@@ -77,6 +81,9 @@ fun SearchScreen(
     var errorText by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<SearchProgress?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var regexOpt by rememberSaveable { mutableStateOf(false) }
+    var wholeWordOpt by rememberSaveable { mutableStateOf(false) }
+    var caseSensitiveOpt by rememberSaveable { mutableStateOf(false) }
 
     fun runSearch() {
         val q = query.trim()
@@ -94,6 +101,7 @@ fun SearchScreen(
                     snapshot = snapshot,
                     query = q,
                     maxHits = 300,
+                    options = SearchOptions(caseSensitive = caseSensitiveOpt, regex = regexOpt, wholeWord = wholeWordOpt),
                     onProgress = { p -> scope.launch(Dispatchers.Main) { progress = p } },
                 )
                 withContext(Dispatchers.Main) {
@@ -103,6 +111,11 @@ fun SearchScreen(
             } catch (e: CancellationException) {
                 withContext(Dispatchers.Main) { searching = false }
                 throw e
+            } catch (e: SourceException) {
+                withContext(Dispatchers.Main) {
+                    errorText = e.message?.takeIf { it.isNotBlank() } ?: "Đã xảy ra lỗi. Thử lại."
+                    searching = false
+                }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     errorText = e.message?.takeIf { it.isNotBlank() } ?: "Đã xảy ra lỗi. Thử lại."
@@ -156,6 +169,15 @@ fun SearchScreen(
                 Button(onClick = { runSearch() }, enabled = !searching && query.isNotBlank()) {
                     Text("Tìm")
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(selected = regexOpt, onClick = { regexOpt = !regexOpt }, label = { Text("Regex") }, enabled = !searching)
+                FilterChip(selected = wholeWordOpt, onClick = { wholeWordOpt = !wholeWordOpt }, label = { Text("Toàn từ") }, enabled = !searching)
+                FilterChip(selected = caseSensitiveOpt, onClick = { caseSensitiveOpt = !caseSensitiveOpt }, label = { Text("Hoa/thường") }, enabled = !searching)
             }
 
             if (searching) {

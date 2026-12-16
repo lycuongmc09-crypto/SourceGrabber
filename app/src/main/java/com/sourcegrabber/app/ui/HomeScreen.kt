@@ -55,6 +55,7 @@ import com.sourcegrabber.app.R
 
 private val Samples = listOf(
     "Repo GitHub nhỏ" to "https://github.com/octocat/Hello-World",
+    "Repo GitLab" to "https://gitlab.com/pages/plain-html",
     "Một file raw" to "https://raw.githubusercontent.com/octocat/Hello-World/master/README",
     "Trang web" to "https://example.com",
     "File ZIP" to "https://github.com/octocat/Hello-World/archive/refs/heads/master.zip",

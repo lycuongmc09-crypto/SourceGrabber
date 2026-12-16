@@ -2,7 +2,9 @@ package com.sourcegrabber.app
 
 import com.sourcegrabber.app.core.FileKind
 import com.sourcegrabber.app.core.GitHubClient
+import com.sourcegrabber.app.core.HttpTransport
 import com.sourcegrabber.app.core.SourceException
+import com.sourcegrabber.app.core.SourceRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -123,6 +125,82 @@ class GitHubClientTest {
             "https://raw.githubusercontent.com/octo/hello/main/dir/my%20file%20%231.kt",
             GitHubClient.rawUrl("octo", "hello", "main", "dir/my file #1.kt"),
         )
+    }
+
+    private class FakeTransport(
+        private val handler: (String) -> String,
+    ) : HttpTransport {
+        val urls = mutableListOf<String>()
+        val headersSeen = mutableListOf<Map<String, String>>()
+        override fun get(url: String, headers: Map<String, String>, maxBytes: Long): ByteArray {
+            urls += url
+            headersSeen += headers
+            return handler(url).toByteArray(Charsets.UTF_8)
+        }
+    }
+
+    private fun truncatedSetup(childFails: Boolean = false): FakeTransport {
+        val rootTree = """{"tree":[{"path":"README.md","type":"blob","size":10},{"path":"src","type":"tree","sha":"dirsha"}]}"""
+        return FakeTransport { url ->
+            when {
+                "/branches/" in url -> """{"name":"main"}"""
+                "recursive=1" in url ->
+                    """{"truncated":true,"tree":[{"path":"README.md","type":"blob","size":10},{"path":"src","type":"tree","sha":"dirsha"}]}"""
+                url.endsWith("/git/trees/main") -> rootTree
+                url.endsWith("/git/trees/dirsha") ->
+                    if (childFails) throw RuntimeException("child failed")
+                    else """{"tree":[{"path":"Main.kt","type":"blob","size":567}]}"""
+                else -> throw AssertionError("unexpected url $url")
+            }
+        }
+    }
+
+    @Test
+    fun `load falls back to BFS when recursive tree is truncated`() {
+        val transport = truncatedSetup()
+        val snapshot = GitHubClient(transport, token = "tok")
+            .load(SourceRef.GitHub("octo", "hello", branch = "main"))
+        assertFalse(snapshot.truncated)
+        assertEquals(listOf("README.md", "src/Main.kt"), snapshot.entries.map { it.path })
+        assertEquals(
+            "https://raw.githubusercontent.com/octo/hello/main/README.md",
+            snapshot.entries[0].sourceUrl,
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/octo/hello/main/src/Main.kt",
+            snapshot.entries[1].sourceUrl,
+        )
+        assertEquals(567L, snapshot.entries[1].size)
+        assertTrue(transport.urls.any { it.endsWith("/git/trees/main") })
+        assertTrue(transport.urls.any { it.endsWith("/git/trees/dirsha") })
+        assertTrue(transport.headersSeen.all { it["Authorization"] == "Bearer tok" })
+    }
+
+    @Test
+    fun `load keeps gathered entries and marks truncated when a child tree fails`() {
+        val snapshot = GitHubClient(truncatedSetup(childFails = true))
+            .load(SourceRef.GitHub("octo", "hello", branch = "main"))
+        assertTrue(snapshot.truncated)
+        assertEquals(listOf("README.md"), snapshot.entries.map { it.path })
+    }
+
+    @Test
+    fun `load uses one recursive request when tree is not truncated`() {
+        val transport = FakeTransport { url ->
+            when {
+                "/branches/" in url -> """{"name":"main"}"""
+                "recursive=1" in url ->
+                    """{"truncated":false,"tree":[{"path":"README.md","type":"blob","size":10}]}"""
+                else -> throw AssertionError("unexpected url $url")
+            }
+        }
+        val snapshot = GitHubClient(transport)
+            .load(SourceRef.GitHub("octo", "hello", branch = "main"))
+        assertFalse(snapshot.truncated)
+        assertEquals(listOf("README.md"), snapshot.entries.map { it.path })
+        // branch-exists check + single recursive tree request, no BFS calls
+        assertEquals(2, transport.urls.size)
+        assertEquals(1, transport.urls.count { "recursive=1" in it })
     }
 
     @Test

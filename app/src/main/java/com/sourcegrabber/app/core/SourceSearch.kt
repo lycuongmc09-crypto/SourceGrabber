@@ -16,6 +16,8 @@ data class SearchHit(val path: String, val lineNumber: Int, val lineText: String
 
 data class SearchProgress(val scanned: Int, val total: Int, val currentPath: String)
 
+data class SearchOptions(val caseSensitive: Boolean = false, val regex: Boolean = false, val wholeWord: Boolean = false)
+
 class SourceSearcher(
     private val fetch: suspend (FileEntry) -> FileContent,
     private val concurrency: Int = 4,
@@ -25,9 +27,20 @@ class SourceSearcher(
         query: String,
         maxHits: Int = 500,
         maxFileBytes: Long = 2L * 1024 * 1024,
+        options: SearchOptions = SearchOptions(),
         onProgress: (SearchProgress) -> Unit = {},
     ): List<SearchHit> {
         if (query.isBlank() || maxHits <= 0) return emptyList()
+        val pattern = if (options.regex) query else Regex.escape(query)
+        val regexOptions = if (options.caseSensitive) emptySet<RegexOption>() else setOf(RegexOption.IGNORE_CASE)
+        val regex = try {
+            Regex(
+                if (options.wholeWord) "(?<![\\p{L}\\p{N}_])(?:$pattern)(?![\\p{L}\\p{N}_])" else pattern,
+                regexOptions,
+            )
+        } catch (e: Exception) {
+            throw SourceException("Biểu thức chính quy không hợp lệ", e)
+        }
         val candidates = snapshot.entries.filter { entry ->
             entry.kind == FileKind.TEXT && !(entry.size >= 0 && entry.size > maxFileBytes)
         }
@@ -35,7 +48,6 @@ class SourceSearcher(
 
         val semaphore = Semaphore(concurrency.coerceAtLeast(1))
         val scanned = AtomicInteger(0)
-        val needle = query
         // Indexed results keep hit order deterministic regardless of completion order.
         val results = Collections.synchronizedMap(HashMap<Int, List<SearchHit>>())
 
@@ -57,7 +69,7 @@ class SourceSearcher(
                                 var lineIndex = 0
                                 for (line in text.lineSequence()) {
                                     currentCoroutineContext().ensureActive()
-                                    if (line.contains(needle, ignoreCase = true)) {
+                                    if (regex.containsMatchIn(line)) {
                                         fileHits += SearchHit(
                                             path = entry.path,
                                             lineNumber = lineIndex + 1,
