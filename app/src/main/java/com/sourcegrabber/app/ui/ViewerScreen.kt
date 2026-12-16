@@ -499,8 +499,9 @@ fun ViewerScreen(
                                     maxLines = 1,
                                     softWrap = false,
                                 )
-                                val annotated = remember(highlightedLines, index, line, query) {
-                                    withSearchHighlight(highlightedLines.getOrNull(index), line, query.trim())
+                                val baseLine = highlightedLines.getOrNull(index)
+                                val annotated = remember(baseLine, line, query) {
+                                    withSearchHighlight(baseLine, line, query.trim())
                                 }
                                 if (wrap) {
                                     Text(

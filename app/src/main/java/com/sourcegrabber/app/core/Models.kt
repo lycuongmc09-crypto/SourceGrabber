@@ -91,7 +91,7 @@ sealed interface SourceRef {
         val subPath: String = "",
     ) : SourceRef {
         override fun canonicalUrl(): String = buildString {
-            append("https://").append(host).append('/').append(projectPath)
+            append(gitLabOrigin(host)).append('/').append(projectPath)
             if (!branch.isNullOrBlank()) {
                 append("/-/tree/").append(branch)
                 if (subPath.isNotBlank()) append('/').append(subPath)
@@ -106,7 +106,7 @@ sealed interface SourceRef {
         val path: String,
     ) : SourceRef {
         override fun canonicalUrl(): String =
-            "https://$host/$projectPath/-/blob/${branch.orEmpty()}/$path"
+            "${gitLabOrigin(host)}/$projectPath/-/blob/${branch.orEmpty()}/$path"
     }
 
     data class Gist(val gistId: String, val fileName: String? = null) : SourceRef {
@@ -117,6 +117,12 @@ sealed interface SourceRef {
     data class TarFileRef(val url: String, val fileName: String) : SourceRef {
         override fun canonicalUrl(): String = url
     }
+}
+
+/** Self-hosted GitLab keeps scheme/port in [host]; public instances are bare authorities. */
+private fun gitLabOrigin(host: String): String = when {
+    host.startsWith("https://") || host.startsWith("http://") -> host.trimEnd('/')
+    else -> "https://$host"
 }
 
 open class SourceException(message: String, cause: Throwable? = null) : Exception(message, cause)

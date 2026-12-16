@@ -10,18 +10,24 @@ SourceGrabber là ứng dụng Android (Kotlin + Jetpack Compose) nhận một l
 | GitHub tree / thư mục | `https://github.com/{owner}/{repo}/tree/{branch}/{subPath}` | Như trên, lọc theo `subPath` sau khi resolve branch |
 | GitHub file (blob) | `https://github.com/{owner}/{repo}/blob/{branch}/{path}` (kể cả `/raw/`) | Một `FileEntry` duy nhất trỏ tới `raw.githubusercontent.com` |
 | Raw GitHub file | `https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}` | Một `FileEntry` duy nhất |
+| GitLab repository | `https://gitlab.com/{group}/{project}` (self-hosted có `/-/tree` hoặc `/-/blob`) | GitLab API v4 (`/projects/:id/repository/tree`), lấy default branch khi URL không ghi branch |
+| GitLab file (blob/raw) | `https://gitlab.com/{group}/{project}/-/blob/{branch}/{path}` | Một `FileEntry` trỏ tới đường dẫn `/-/raw/` |
+| GitHub Gist | `https://gist.github.com/{user}/{id}` | GitHub Gist API, liệt kê toàn bộ file trong gist |
+| File `.tar` / `.tar.gz` / `.tgz` | URL kết thúc bằng các đuôi này | Tải và giải nén trong bộ nhớ (ustar, GNU long name, pax header) |
 | Web page | Bất kỳ URL http/https không thuộc các loại trên | HTML + các asset CSS/JS/image cùng origin (tôn trọng `<base href>`) |
 | File `.zip` | URL kết thúc bằng `.zip` | Tải ZIP và liệt kê các entry bên trong |
 
-Tên branch chứa dấu `/` (ví dụ `feature/foo`) được tự động nhận diện qua GitHub Branches API. URL thiếu scheme (chỉ có host/path) được tự thêm `https://`. Chỉ chấp nhận http/https, URL chứa khoảng trắng hoặc thiếu host sẽ bị từ chối.
+Tên branch chứa dấu `/` (ví dụ `feature/foo`) được tự động nhận diện qua GitHub Branches API. URL thiếu scheme (chỉ có host/path) được tự thêm `https://`. Chỉ chấp nhận http/https, URL chứa khoảng trắng hoặc thiếu host sẽ bị từ chối. GitLab chạy không cần token (giới hạn theo IP của GitLab); self-hosted giữ nguyên scheme/cổng nếu URL ghi rõ.
 
 ## Tính năng
 
 - **Cây file + thống kê**: màn hình duyệt file dạng cây/thư mục theo snapshot, kèm stat chip (số file, tổng dung lượng, số ngôn ngữ, số file binary).
-- **Code viewer**: xem file với số dòng, syntax highlight cơ bản, tìm kiếm trong file, bật/tắt wrap dòng, chỉnh font size (9–18sp), copy/share nội dung hoặc tải file xuống; file lớn chỉ xem phần đầu và có cảnh báo.
-- **Tìm kiếm xuyên file (cross-file search)**: quét nội dung các file text theo từ khóa, trả kết quả theo file + số dòng + nội dung dòng, mở thẳng vào viewer tại file đó.
+- **Code viewer**: xem file với số dòng, syntax highlight stateful (comment/string nhiều dòng, raw string, template literal; ~20 ngôn ngữ), tìm kiếm trong file, bật/tắt wrap dòng, chỉnh font size (9–18sp), copy/share nội dung hoặc tải file xuống; file lớn chỉ xem phần đầu và có cảnh báo.
+- **README Markdown**: card README có nút "Xem Markdown" — render heading, list, quote, code block (copy được), link mở trình duyệt; parser chịu được Markdown lỗi.
+- **Xem trước ảnh & nhị phân**: ảnh png/jpg/jpeg/gif/webp/bmp được sample tối đa 2048px; file nhị phân khác hiển thị hex dump 8 KB đầu (offset, hex, ASCII) kèm nút tải/chia sẻ.
+- **Tìm kiếm xuyên file (cross-file search)**: quét nội dung các file text theo từ khóa, trả kết quả theo file + số dòng + nội dung dòng, mở thẳng vào viewer tại file đó; bộ lọc Regex, Toàn từ, Hoa/thường (lỗi regex báo rõ bằng tiếng Việt).
 - **Sort / filter / language chips**: tìm theo tên đường dẫn, lọc chỉ file text, lọc theo ngôn ngữ lập trình (chip), sắp xếp theo path/name/size tăng/giảm dần.
-- **Export ZIP**: tải từng file và ghi streaming vào ZIP (không giữ toàn bộ repo trong bộ nhớ), kèm `manifest.json` ở gốc ZIP; lưu vào `Downloads/SourceGrabber` qua MediaStore hoặc chia sẻ qua share sheet (FileProvider). ZIP báo rõ số file tải lỗi/thiếu và tôn trọng trạng thái `truncated` của GitHub.
+- **Export ZIP**: tải từng file và ghi streaming vào ZIP (không giữ toàn bộ repo trong bộ nhớ), kèm `manifest.json` ở gốc ZIP; lưu vào `Downloads/SourceGrabber` qua MediaStore hoặc chia sẻ qua share sheet (FileProvider). ZIP báo rõ số file tải lỗi/thiếu và tôn trọng trạng thái `truncated`. Trong màn hình duyệt, nhấn giữ một file để chọn nhiều file rồi chỉ xuất/chia sẻ đúng phần đã chọn.
 - **History**: lưu tối đa 20 URL gần nhất; xóa từng mục hoặc xóa hết. URL lưu vào history được vệ sinh (bỏ user-info, fragment và các query param nhạy cảm như token/password/secret/api_key...).
 - **Thẻ thông tin GitHub repo**: mô tả, số sao, ngôn ngữ và giấy phép lấy từ GitHub API; lỗi mạng ở bước này không ảnh hưởng danh sách tệp.
 - **Khôi phục phiên**: nếu Android thu hồi tiến trình khi đang duyệt, mở lại app sẽ trở về đúng repo và danh sách tệp đang xem.
@@ -43,11 +49,13 @@ Kiểm tra nhanh trước khi build: `./gradlew testDebugUnitTest assembleDebug`
 
 ## Giới hạn
 
-- Mỗi lần tải tối đa **64 MB/file** (`HttpTransport.DEFAULT_MAX_BYTES`); file `.zip` đầu vào tối đa **100 MB**, tối đa 100.000 entry, mỗi entry tối đa 64 MB.
+- Mỗi lần tải tối đa **64 MB/file** (`HttpTransport.DEFAULT_MAX_BYTES`); file `.zip`/`.tar` đầu vào tối đa **100 MB**, tối đa 100.000 entry, mỗi entry tối đa 64 MB (tar giải nén trong bộ nhớ nên tốn RAM tương ứng).
 - GitHub API không token giới hạn **60 request/giờ** theo IP; khi dùng hết (HTTP 403/429) ứng dụng báo lỗi và gợi ý thêm token. Token hợp lệ giúp tăng giới hạn theo tài khoản.
-- Repo quá lớn có thể bị GitHub cắt danh sách cây file (trường `truncated`): ứng dụng hiện cảnh báo và ZIP xuất ra có thể thiếu file; số file thiếu khi export được báo rõ.
+- GitHub tree quá lớn: ứng dụng tự chuyển sang duyệt BFS theo từng thư mục (tối đa 400 request / 200.000 entry). Nếu chạm trần hoặc một thư mục con lỗi mạng, danh sách giữ những gì đã lấy và bật cảnh báo `truncated`; ZIP vẫn báo số file thiếu.
+- GitLab: chưa hỗ trợ token (giới hạn theo IP); branch chứa `/` trong URL `/-/tree/...` chưa phân tách được (dùng URL gốc repo để lấy default branch); self-hosted chỉ nhận diện khi URL có marker `/-/tree|blob|raw`.
+- Gist dùng chung giới hạn GitHub API; gist quá lớn có thể bị GitHub trả `truncated` cho từng file.
 - Với trang web, chỉ asset **cùng origin** với trang gốc được lấy (kể cả qua `<base href>`); HTML tối đa 10 MB.
-- Viewer chỉ hiển thị phần đầu của file rất lớn (giới hạn preview theo byte và tối đa 20.000 dòng).
+- Viewer chỉ hiển thị phần đầu của file rất lớn (giới hạn preview theo byte và tối đa 20.000 dòng); highlight tối đa 5.000 dòng đầu.
 
 ## Riêng tư
 
@@ -60,12 +68,12 @@ Kiểm tra nhanh trước khi build: `./gradlew testDebugUnitTest assembleDebug`
 
 Bản đồ module (chi tiết xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):
 
-- `core/` — hợp đồng dữ liệu (`Models.kt`: `SourceRef`, `FileEntry`, `FileContent`, `SourceSnapshot`, `HttpTransport`), parser URL (`UrlParser.kt` — `SourceUrlParser`), facade tải nguồn (`SourceLoader.kt`), các client theo loại nguồn (`GitHubClient.kt`, `GitHubMeta.kt`, `WebClient.kt`, `ZipClient.kt`, `HttpTransport.kt`), tìm kiếm xuyên file (`SourceSearch.kt`) và tiện ích text (`TextUtils.kt`).
+- `core/` — hợp đồng dữ liệu (`Models.kt`: `SourceRef`, `FileEntry`, `FileContent`, `SourceSnapshot`, `HttpTransport`), parser URL (`UrlParser.kt` — `SourceUrlParser`), facade tải nguồn (`SourceLoader.kt`), các client theo loại nguồn (`GitHubClient.kt`, `GitLabClient.kt`, `GistClient.kt`, `TarClient.kt`, `GitHubMeta.kt`, `WebClient.kt`, `ZipClient.kt`, `HttpTransport.kt`), highlight (`CodeHighlighter.kt`), Markdown (`Markdown.kt`), tìm kiếm xuyên file (`SourceSearch.kt`) và tiện ích text (`TextUtils.kt`).
 - `data/` — lưu trữ trên máy: `PrefsStore` (history + token), `SecureTokenStore` (AES/GCM qua AndroidKeyStore), `SessionStore` + `SessionCodec` (khôi phục phiên duyệt).
-- `ui/` — các màn hình Compose: `HomeScreen`, `BrowserScreen`, `ViewerScreen`, `SearchScreen`, cùng `Theme.kt`, `Highlight.kt`, `Components.kt`; điều hướng và intent nằm trong `MainActivity.kt`.
+- `ui/` — các màn hình Compose: `HomeScreen`, `BrowserScreen`, `ViewerScreen`, `SearchScreen`, `MarkdownScreen`, `BinaryPreview`, cùng `Theme.kt`, `Highlight.kt`, `Components.kt`; điều hướng và intent nằm trong `MainActivity.kt`.
 - `util/` — `Exporter`: build ZIP streaming kèm `manifest.json`, lưu Downloads, chia sẻ file/text.
 
-Test: **67 unit test** trong `app/src/test` (7 file: `UrlParserTest`, `GitHubClientTest`, `GitHubMetaTest`, `WebAndZipTest`, `TextUtilsTest`, `SourceSearchTest`, `SessionCodecTest`).
+Test: **154 unit test** trong `app/src/test` (14 file: `UrlParserTest`, `UrlParserProvidersTest`, `GitHubClientTest`, `GitLabClientTest`, `GistClientTest`, `TarClientTest`, `GitHubMetaTest`, `WebAndZipTest`, `TextUtilsTest`, `SourceSearchTest`, `SessionCodecTest`, `CodeHighlighterTest`, `MarkdownTest`, `BinaryPreviewTest`).
 
 ## CI
 

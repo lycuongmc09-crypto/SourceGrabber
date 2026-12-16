@@ -137,7 +137,7 @@ class TarClient(private val transport: HttpTransport) {
 
                 when (type) {
                     'L' -> {
-                        pendingLongName = stringField(data, dataStart, sizeInt).ifBlank { null }
+                        pendingLongName = stringField(data, dataStart, 0, sizeInt).ifBlank { null }
                     }
                     'x' -> {
                         pendingPaxPath = parsePaxPath(data, dataStart, sizeInt) ?: pendingPaxPath

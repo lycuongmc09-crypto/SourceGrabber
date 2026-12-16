@@ -32,6 +32,16 @@ class SessionCodecTest {
     @Test fun roundtripRawFile() = roundtrip(SourceRef.RawFile("https://x/a.kt", "a.kt"))
     @Test fun roundtripWebPage() = roundtrip(SourceRef.WebPage("https://example.com/page"))
     @Test fun roundtripZipFile() = roundtrip(SourceRef.ZipFileRef("https://x/a.zip", "a.zip"))
+    @Test fun roundtripGitLab() = roundtrip(SourceRef.GitLab("gitlab.com", "group/proj", "main", "src"))
+    @Test fun roundtripGitLabSelfHosted() =
+        roundtrip(SourceRef.GitLab("http://git.local:8080", "group/proj", null, ""))
+    @Test fun roundtripGitLabFile() =
+        roundtrip(SourceRef.GitLabFile("gitlab.example.com", "group/proj", "dev", "src/a.kt"))
+    @Test fun roundtripGist() {
+        roundtrip(SourceRef.Gist("abc123"))
+        roundtrip(SourceRef.Gist("abc123", "Main.kt"))
+    }
+    @Test fun roundtripTarFileRef() = roundtrip(SourceRef.TarFileRef("https://x/a.tar.gz", "a.tar.gz"))
 
     @Test fun roundtripNullBranchAndNullResolved() {
         val snap = snapshot.copy(resolvedBranch = null, resolvedSubPath = null, truncated = false)

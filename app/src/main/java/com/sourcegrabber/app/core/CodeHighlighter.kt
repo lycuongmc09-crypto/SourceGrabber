@@ -59,7 +59,7 @@ object CodeHighlighter {
             }
 
             // Strings: triple first (python/ruby), template (js/ts), then single/double
-            if (cfg.tripleQuotes.isNotEmpty() && (c == '\'' || c == '"')) {
+            if (cfg.tripleQuotes && (c == '\'' || c == '"')) {
                 val q = tripleAt(text, i, limit, cfg)
                 if (q != null) { out += TokenSpan(i, q, TokenType.STRING); i = q; continue }
             }

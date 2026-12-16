@@ -13,7 +13,7 @@ class GitLabClient(private val transport: HttpTransport) {
         var truncated = false
         var page = 1
         while (true) {
-            val url = "https://${ref.host}/api/v4/projects/${encodeProject(ref.projectPath)}" +
+            val url = "${origin(ref.host)}/api/v4/projects/${encodeProject(ref.projectPath)}" +
                 "/repository/tree?recursive=true&ref=${Urls.encodeSegment(branch)}&per_page=100&page=$page"
             val json = transport.getText(url)
             val pageEntries = parseTreePage(json, ref.host, ref.projectPath, branch, prefix)
@@ -70,7 +70,7 @@ class GitLabClient(private val transport: HttpTransport) {
     }
 
     private fun resolveDefaultBranch(host: String, projectPath: String): String {
-        val url = "https://$host/api/v4/projects/${encodeProject(projectPath)}"
+        val url = "${origin(host)}/api/v4/projects/${encodeProject(projectPath)}"
         val json = transport.getText(url)
         return parseDefaultBranch(json)
             ?: throw SourceException("Không đọc được dữ liệu GitLab: thiếu default_branch")
@@ -84,8 +84,13 @@ class GitLabClient(private val transport: HttpTransport) {
         fun encodeProject(projectPath: String): String =
             URLEncoder.encode(projectPath, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
+        fun origin(host: String): String = when {
+            host.startsWith("https://") || host.startsWith("http://") -> host.trimEnd('/')
+            else -> "https://$host"
+        }
+
         fun rawUrl(host: String, projectPath: String, branch: String, path: String): String =
-            "https://$host/$projectPath/-/raw/${Urls.encodeSegment(branch)}/${Urls.encodePath(path)}"
+            "${origin(host)}/$projectPath/-/raw/${Urls.encodeSegment(branch)}/${Urls.encodePath(path)}"
 
         fun parseDefaultBranch(json: String): String? {
             val root = try {

@@ -46,3 +46,22 @@ Check: CI `./gradlew testDebugUnitTest assembleDebug` + job release R8.
 - APK debug tải từ artifact: C:\Users\Admin\Desktop\SourceGrabber-debug.apk, 9.888.815 bytes, SHA-256 44E75876880D61A1266BE4C3BD3436C25B8CD2CE2FBECF455FC15C8AD03BD29F.
 - 67 unit test pass; audit R2 12 findings đã xử lý 10 (2 mục chấp nhận: manifest fileCount vẫn là tổng snapshot; API<29 lưu app-specific storage; cleartext giữ có chủ đích cho link http người dùng dán).
 - Chưa chạy trên thiết bị thật/emulator (không có SDK cục bộ).
+
+# Plan Round 3: đột phá chức năng (GitLab/Gist/tar, highlight stateful, Markdown, preview, filter)
+Contract v2: `Models.kt` thêm `SourceRef.GitLab/GitLabFile/Gist/TarFileRef`; `SourceLoader` dispatch theo từng loại. Không thêm dependency.
+## Wave 3 — 9 writer + 1 audit song song (ownership rời nhau)
+- W3-T1 GitLabClient: default branch, tree phân trang 100/page, subPath, raw URL, self-hosted origin (scheme/cổng), `/-/blob` file; 11 test.
+- W3-T2 GistClient: Gist API, Bearer token chỉ gửi api.github.com, sort file, lỗi JSON rõ; 8 test.
+- W3-T3 TarClient: tar/tar.gz/tgz trong bộ nhớ, ustar prefix, GNU long name, pax, sanitize+dedupe, cache 1 archive; 11 test.
+- W3-T4 GitHubClient BFS fallback: tree truncated → duyệt từng thư mục (400 request/200k entry, dedupe SHA), giữ entry khi thư mục con lỗi; test truncated + child-fail.
+- W3-T5 CodeHighlighter: single-pass stateful, comment/string nhiều dòng, raw/template string, annotation/type/tag, 2M char cap; 13 test.
+- W3-T6 Markdown parser + screen: heading/list/quote/code fence, inline bold/italic/code/link, copy code, link Intent an toàn; 14 test.
+- W3-T7 SourceSearch filters: Regex/Toàn từ/Hoa-thường, lỗi regex tiếng Việt, giữ defaults + 8 test mới.
+- W3-T8 BinaryPreview: ảnh sample 2048px (OOM-safe) + hex dump 8KB, offset/ASCII/padding; test hexDump.
+- W3-T9 BrowserScreen: long-press multi-select, chọn tất cả theo filter, xuất mục đã chọn, BackHandler; nút "Xem Markdown" ở card README.
+- W3-R1 audit foundation: gist revision URL, `.git` suffix, effectiveRef branch, port self-hosted, SessionCodec — đã sửa các mục HIGH/MED khả thi.
+## Tích hợp (main)
+- Viewer: highlight theo dòng từ TokenSpan, tìm kiếm đè lên màu highlight, BinaryPreview thay card nhị phân, giới hạn 5.000 dòng highlight.
+- MainActivity: route `SCREEN_README` (tải README bằng loader, MarkdownScreen), xuất ZIP theo subset đã chọn, deep link `sourcegrabber://open?url=…`.
+- Manifest: thêm intent-filter VIEW/BROWSABLE cho deep link; Home gợi ý thêm GitLab repo.
+- Hạn chế còn lại: GitLab không token, branch `/` trong `/-/tree` chưa tách, self-hosted cần marker `/-/`; chưa test thiết bị thật.

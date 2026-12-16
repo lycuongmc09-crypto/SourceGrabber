@@ -38,6 +38,9 @@ object SourceUrlParser {
         }
         val host = uri.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
             ?: throw SourceException("URL must contain a host: $raw")
+        // Keep port and scheme for self-hosted instances (e.g. http://git.local:8080).
+        val authority = uri.rawAuthority?.substringAfterLast('@')?.lowercase(Locale.ROOT) ?: host
+        val origin = if (scheme == "http") "http://$authority" else authority
 
         // URI.getPath() is already percent-decoded, and '+' stays '+' in a path.
         val segments = (uri.path ?: "").split('/').filter { it.isNotEmpty() }
@@ -64,7 +67,7 @@ object SourceUrlParser {
             "gist.github.com" -> gistRef(segments, normalizedWithQuery)
             else -> when {
                 isGitLabPath(host, segments) ->
-                    gitLabRef(host, segments, normalizedWithQuery, raw)
+                    gitLabRef(origin, segments, normalizedWithQuery, raw)
                 isTar -> tarRef()
                 isZip -> zipRef()
                 else -> SourceRef.WebPage(normalizedWithQuery)
@@ -84,19 +87,23 @@ object SourceUrlParser {
     }
 
     private fun gitLabRef(
-        host: String,
+        origin: String,
         segments: List<String>,
         normalizedWithQuery: String,
         raw: String,
     ): SourceRef {
         val marker = segments.indexOf("-")
         if (marker < 0) {
-            return SourceRef.GitLab(host, projectPath = segments.joinToString("/"))
+            val parts = segments.toMutableList()
+            parts[parts.lastIndex] = stripGitSuffix(parts.last())
+            return SourceRef.GitLab(origin, projectPath = parts.joinToString("/"))
         }
         if (segments.getOrNull(marker + 1) !in setOf("tree", "blob", "raw") || marker == 0) {
             return SourceRef.WebPage(normalizedWithQuery)
         }
-        val projectPath = segments.subList(0, marker).joinToString("/")
+        val projectParts = segments.subList(0, marker).toMutableList()
+        projectParts[projectParts.lastIndex] = stripGitSuffix(projectParts.last())
+        val projectPath = projectParts.joinToString("/")
         if (projectPath.isBlank()) throw SourceException("GitLab URL thiếu đường dẫn project: $raw")
         val kind = segments[marker + 1]
         val branch = segments.getOrNull(marker + 2)?.takeIf { it.isNotBlank() }
@@ -105,15 +112,16 @@ object SourceUrlParser {
         return when (kind) {
             "blob", "raw" -> {
                 if (rest.isBlank()) throw SourceException("GitLab URL thiếu đường dẫn tệp: $raw")
-                SourceRef.GitLabFile(host, projectPath, branch, rest)
+                SourceRef.GitLabFile(origin, projectPath, branch, rest)
             }
-            else -> SourceRef.GitLab(host, projectPath, branch, rest)
+            else -> SourceRef.GitLab(origin, projectPath, branch, rest)
         }
     }
 
     private fun gistRef(segments: List<String>, normalizedWithQuery: String): SourceRef {
-        // Gist IDs are hex; a bare /user path is a profile page, not a gist.
-        val id = segments.lastOrNull()?.takeIf { it.matches(GIST_ID_REGEX) }
+        // /{id} or /{user}/{id}; deeper paths (revisions, raw) are not gist sources.
+        if (segments.size !in 1..2) return SourceRef.WebPage(normalizedWithQuery)
+        val id = segments.last().takeIf { it.matches(GIST_ID_REGEX) }
             ?: return SourceRef.WebPage(normalizedWithQuery)
         return SourceRef.Gist(id)
     }

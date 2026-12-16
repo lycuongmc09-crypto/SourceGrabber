@@ -85,19 +85,23 @@ object SessionCodec {
             "raw" -> SourceRef.RawFile(str("url") ?: "", str("fileName") ?: "")
             "web" -> SourceRef.WebPage(str("url") ?: "")
             "zip" -> SourceRef.ZipFileRef(str("url") ?: "", str("fileName") ?: "")
-            "gitlab" -> SourceRef.GitLab(
-                str("host") ?: "gitlab.com",
-                str("projectPath") ?: "",
-                str("branch"),
-                str("subPath") ?: "",
-            )
-            "gitlab_file" -> SourceRef.GitLabFile(
-                str("host") ?: "gitlab.com",
-                str("projectPath") ?: "",
-                str("branch"),
-                str("path") ?: "",
-            )
-            "gist" -> SourceRef.Gist(str("gistId") ?: "", str("fileName"))
+            "gitlab" -> str("host")?.takeIf { it.isNotBlank() }?.let { host ->
+                SourceRef.GitLab(
+                    host,
+                    str("projectPath") ?: "",
+                    str("branch"),
+                    str("subPath") ?: "",
+                )
+            }
+            "gitlab_file" -> str("host")?.takeIf { it.isNotBlank() }?.let { host ->
+                SourceRef.GitLabFile(
+                    host,
+                    str("projectPath") ?: "",
+                    str("branch"),
+                    str("path") ?: "",
+                )
+            }
+            "gist" -> str("gistId")?.takeIf { it.isNotBlank() }?.let { id -> SourceRef.Gist(id, str("fileName")) }
             "tar" -> SourceRef.TarFileRef(str("url") ?: "", str("fileName") ?: "")
             else -> null
         }

@@ -46,6 +46,8 @@ class SourceLoader(token: String? = null) {
                 branch = branch,
                 subPath = snapshot.resolvedSubPath ?: ref.subPath,
             )
+            is SourceRef.GitHubFile -> ref.copy(branch = branch)
+            is SourceRef.GitLabFile -> ref.copy(branch = branch)
             else -> ref
         }
     }

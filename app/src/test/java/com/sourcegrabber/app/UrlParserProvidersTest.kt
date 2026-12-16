@@ -42,6 +42,18 @@ class UrlParserProvidersTest {
     }
 
     @Test
+    fun `self hosted gitlab keeps port and scheme`() {
+        val ref = parse("http://git.example.com:8080/team/proj/-/tree/main")
+        assertEquals(SourceRef.GitLab("http://git.example.com:8080", "team/proj", "main"), ref)
+        assertEquals("http://git.example.com:8080/team/proj/-/tree/main", ref.canonicalUrl())
+    }
+
+    @Test
+    fun `gitlab clone suffix stripped`() {
+        assertEquals(SourceRef.GitLab("gitlab.com", "group/repo"), parse("https://gitlab.com/group/repo.git"))
+    }
+
+    @Test
     fun `gist with and without user segment`() {
         assertEquals(SourceRef.Gist("abc123def456"), parse("https://gist.github.com/abc123def456"))
         assertEquals(SourceRef.Gist("abc123def456"), parse("https://gist.github.com/octocat/abc123def456"))
@@ -50,6 +62,11 @@ class UrlParserProvidersTest {
     @Test
     fun `gist profile page stays web page`() {
         assertTrue(parse("https://gist.github.com/octocat") is SourceRef.WebPage)
+    }
+
+    @Test
+    fun `gist revision path stays web page`() {
+        assertTrue(parse("https://gist.github.com/octocat/abc123def456/deadbeef") is SourceRef.WebPage)
     }
 
     @Test
