@@ -20,6 +20,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourcegrabber.app.R
@@ -393,18 +396,19 @@ fun ViewerScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp,
                             )
+                            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                             IconButton(onClick = { goMatch(-1) }, enabled = matches.isNotEmpty()) {
                                 Icon(
                                     painterResource(R.drawable.ic_chevron),
                                     contentDescription = "Kết quả trước",
-                                    modifier = Modifier.graphicsLayer(rotationZ = -90f),
+                                    modifier = Modifier.graphicsLayer(rotationZ = if (isRtl) 90f else -90f),
                                 )
                             }
                             IconButton(onClick = { goMatch(1) }, enabled = matches.isNotEmpty()) {
                                 Icon(
                                     painterResource(R.drawable.ic_chevron),
                                     contentDescription = "Kết quả sau",
-                                    modifier = Modifier.graphicsLayer(rotationZ = 90f),
+                                    modifier = Modifier.graphicsLayer(rotationZ = if (isRtl) -90f else 90f),
                                 )
                             }
                         }
@@ -435,11 +439,13 @@ fun ViewerScreen(
                             ) {
                                 Text(
                                     "${index + 1}",
-                                    modifier = Modifier.width(46.dp).padding(end = 8.dp),
+                                    modifier = Modifier.widthIn(min = 46.dp).padding(end = 8.dp),
                                     textAlign = TextAlign.End,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                                 val annotated = remember(line, query, dark) { highlightLine(line, query.trim(), palette) }
                                 if (wrap) {

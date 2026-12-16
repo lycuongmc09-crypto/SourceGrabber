@@ -22,7 +22,9 @@ class UrlConnectionTransport(
         while (true) {
             var connection: HttpURLConnection? = null
             try {
-                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).also {
+                val rawConn = URL(currentUrl).openConnection()
+                if (rawConn !is HttpURLConnection) throw SourceException("URL không hỗ trợ")
+                val conn = rawConn.also {
                     it.instanceFollowRedirects = false
                     it.connectTimeout = connectTimeoutMs
                     it.readTimeout = readTimeoutMs
@@ -38,13 +40,23 @@ class UrlConnectionTransport(
                     val location = conn.getHeaderField("Location")
                         ?: throw HttpStatusException(code, currentUrl)
                     if (++redirects > MAX_REDIRECTS) throw SourceException("Too many redirects")
-                    val next = URI(currentUrl).resolve(location).toURL()
+                    val nextUri = URI(currentUrl).resolve(location)
+                    val scheme = nextUri.scheme?.lowercase()
+                    if (scheme != "http" && scheme != "https") {
+                        throw SourceException("Unsupported redirect: Chuyển hướng không hỗ trợ: ${scheme ?: "null"}")
+                    }
+                    val next = nextUri.toURL()
                     val from = URL(currentUrl)
                     if (from.protocol == "https" && next.protocol == "http") {
                         throw SourceException("Redirect downgrades https to http, refused")
                     }
-                    if (!next.host.equals(from.host, ignoreCase = true)) {
-                        // Never leak credentials to a different host.
+                    fun effectivePort(u: URL): Int =
+                        if (u.port > 0) u.port else if (u.protocol.equals("https", ignoreCase = true)) 443 else 80
+                    val sameOrigin = next.protocol.equals(from.protocol, ignoreCase = true) &&
+                        next.host.equals(from.host, ignoreCase = true) &&
+                        effectivePort(next) == effectivePort(from)
+                    if (!sameOrigin) {
+                        // Never leak credentials to a different origin (incl. port change).
                         currentHeaders = currentHeaders.filterKeys {
                             !it.equals("Authorization", ignoreCase = true)
                         }
@@ -53,7 +65,13 @@ class UrlConnectionTransport(
                     continue
                 }
                 if (code !in 200..299) throw HttpStatusException(code, currentUrl)
-                val out = ByteArrayOutputStream()
+                val contentLength = conn.contentLengthLong
+                if (contentLength > maxBytes) throw SourceException("Phản hồi quá lớn: Response too large")
+                val out = if (contentLength > 0) {
+                    ByteArrayOutputStream(minOf(contentLength, maxBytes.toLong()).toInt())
+                } else {
+                    ByteArrayOutputStream()
+                }
                 conn.inputStream.use { input ->
                     val buffer = ByteArray(BUFFER_SIZE)
                     var total = 0L

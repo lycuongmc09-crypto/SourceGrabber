@@ -25,7 +25,7 @@ Tên branch chứa dấu `/` (ví dụ `feature/foo`) được tự động nh�
 - **History**: lưu tối đa 20 URL gần nhất; xóa từng mục hoặc xóa hết. URL lưu vào history được vệ sinh (bỏ user-info, fragment và các query param nhạy cảm như token/password/secret/api_key...).
 - **Thẻ thông tin GitHub repo**: mô tả, số sao, ngôn ngữ và giấy phép lấy từ GitHub API; lỗi mạng ở bước này không ảnh hưởng danh sách tệp.
 - **Khôi phục phiên**: nếu Android thu hồi tiến trình khi đang duyệt, mở lại app sẽ trở về đúng repo và danh sách tệp đang xem.
-- **Share intent + launcher shortcuts**: nhận link từ `ACTION_SEND` (lấy URL http(s) đầu tiên trong văn bản được chia sẻ) và từ 3 launcher shortcut có sẵn (GitHub repo mẫu, trang web, file ZIP) qua extra `initial_url`.
+- **Share intent + launcher shortcuts**: nhận link từ `ACTION_SEND` (lấy URL http(s) đầu tiên trong văn bản được chia sẻ) và từ 3 launcher shortcut có sẵn (GitHub repo mẫu, trang web, file ZIP) qua extra `initial_url`. Link đến từ app khác chỉ được điền sẵn vào ô nhập và cần người dùng bấm "Lấy mã nguồn"; không tự động tải link do app lạ gửi tới.
 - **GitHub token (tùy chọn)**: token cá nhân để tăng giới hạn GitHub API, lưu mã hóa AES/GCM bằng AndroidKeyStore (xem mục Riêng tư).
 
 ## Cài đặt nhanh

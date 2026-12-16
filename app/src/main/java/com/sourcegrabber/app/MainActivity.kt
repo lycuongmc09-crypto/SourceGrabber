@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,6 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,14 +73,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private data class IncomingUrl(val nonce: Long, val url: String, val trusted: Boolean)
+
 class MainActivity : ComponentActivity() {
-    // (nonce, url): nonce ensures a re-delivered identical URL still fetches once per intent.
-    private var pendingIntentUrl by mutableStateOf<Pair<Long, String>?>(null)
+    private var pendingIntentUrl by mutableStateOf<IncomingUrl?>(null)
     private var intentCounter = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        acceptIntent(intent)
+        // A recreated Activity re-delivers the launch intent; session restore wins instead.
+        if (savedInstanceState == null) acceptIntent(intent)
         setContent {
             SourceGrabberTheme {
                 AppRoot(
@@ -95,7 +101,8 @@ class MainActivity : ComponentActivity() {
 
     private fun acceptIntent(intent: Intent?) {
         val url = extractUrlFromIntent(intent) ?: return
-        pendingIntentUrl = (++intentCounter) to url
+        val trusted = intent?.let { it.`package` == packageName } == true
+        pendingIntentUrl = IncomingUrl(++intentCounter, url, trusted)
     }
 }
 
@@ -118,7 +125,7 @@ private const val SCREEN_SEARCH = "search"
 
 @Composable
 private fun AppRoot(
-    externalUrl: Pair<Long, String>? = null,
+    externalUrl: IncomingUrl? = null,
     restoreSession: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -150,6 +157,25 @@ private fun AppRoot(
 
     var pendingUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var consumedNonce by rememberSaveable { mutableStateOf(-1L) }
+    var restoring by remember { mutableStateOf(restoreSession) }
+    var pendingShareFile by remember { mutableStateOf<java.io.File?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycle = lifecycleOwner.lifecycle
+
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val file = pendingShareFile
+                if (file != null) {
+                    pendingShareFile = null
+                    Exporter.shareFile(context, file, "application/zip")
+                    Toast.makeText(context, "ZIP đã sẵn sàng để chia sẻ", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     suspend fun loadRepoMeta(source: SourceRef) {
         val ids = when (source) {
@@ -165,11 +191,22 @@ private fun AppRoot(
 
     // Rotation/process recreation: bring back the repo the user was browsing.
     LaunchedEffect(Unit) {
-        if (!restoreSession || screen != SCREEN_BROWSER) return@LaunchedEffect
-        val saved = withContext(Dispatchers.IO) { sessionStore.load() } ?: return@LaunchedEffect
-        ref = saved.ref
-        snapshot = saved.snapshot
-        loadRepoMeta(saved.ref)
+        if (!restoreSession || screen == SCREEN_HOME) {
+            restoring = false
+            return@LaunchedEffect
+        }
+        try {
+            val saved = withContext(Dispatchers.IO) { sessionStore.load() }
+            if (saved != null) {
+                ref = saved.ref
+                snapshot = saved.snapshot
+                selectedEntry = null
+                screen = SCREEN_BROWSER
+                loadRepoMeta(saved.ref)
+            }
+        } finally {
+            restoring = false
+        }
     }
 
     LaunchedEffect(errorText) {
@@ -217,15 +254,22 @@ private fun AppRoot(
         }
     }
 
-    LaunchedEffect(externalUrl?.first) {
-        val (nonce, url) = externalUrl ?: return@LaunchedEffect
-        if (nonce == consumedNonce) return@LaunchedEffect
-        consumedNonce = nonce
-        pendingUrl = url
+    LaunchedEffect(externalUrl?.nonce) {
+        val incoming = externalUrl ?: return@LaunchedEffect
+        if (incoming.nonce == consumedNonce) return@LaunchedEffect
+        consumedNonce = incoming.nonce
+        if (incoming.trusted) {
+            pendingUrl = incoming.url
+        } else {
+            input = incoming.url
+            screen = SCREEN_HOME
+            Toast.makeText(context, "Đã nhận link — nhấn Lấy mã nguồn để tải", Toast.LENGTH_LONG).show()
+        }
     }
 
-    LaunchedEffect(pendingUrl) {
+    LaunchedEffect(pendingUrl to loadingFetch) {
         val url = pendingUrl ?: return@LaunchedEffect
+        if (loadingFetch) return@LaunchedEffect
         pendingUrl = null
         input = url
         screen = SCREEN_HOME
@@ -260,7 +304,11 @@ private fun AppRoot(
                         if (snap.truncated) add("danh sách gốc bị GitHub cắt ngắn — ZIP có thể thiếu tệp")
                     }
                     if (shareAfter) {
-                        Exporter.shareFile(context, built.file, "application/zip")
+                        pendingShareFile = built.file
+                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            pendingShareFile = null
+                            Exporter.shareFile(context, built.file, "application/zip")
+                        }
                     }
                     val baseMsg = if (shareAfter) {
                         "ZIP đã sẵn sàng để chia sẻ"
@@ -294,7 +342,13 @@ private fun AppRoot(
                 SCREEN_BROWSER -> {
                     val snap = snapshot
                     if (snap == null) {
-                        LaunchedEffect(Unit) { screen = SCREEN_HOME }
+                        if (restoring) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        } else {
+                            LaunchedEffect(Unit) { screen = SCREEN_HOME }
+                        }
                     } else {
                         BackHandler { screen = SCREEN_HOME }
                         BrowserScreen(
@@ -318,7 +372,13 @@ private fun AppRoot(
                     val snap = snapshot
                     val currentRef = ref
                     if (snap == null || currentRef == null) {
-                        LaunchedEffect(Unit) { screen = SCREEN_HOME }
+                        if (restoring) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        } else {
+                            LaunchedEffect(Unit) { screen = SCREEN_HOME }
+                        }
                     } else {
                         SearchScreen(
                             snapshot = snap,
@@ -343,7 +403,15 @@ private fun AppRoot(
                     val entry = selectedEntry
                     val currentRef = ref
                     if (entry == null || currentRef == null) {
-                        LaunchedEffect(Unit) { screen = SCREEN_BROWSER }
+                        if (restoring) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        } else if (snapshot == null || currentRef == null) {
+                            LaunchedEffect(Unit) { screen = SCREEN_HOME }
+                        } else {
+                            LaunchedEffect(Unit) { screen = SCREEN_BROWSER }
+                        }
                     } else {
                         BackHandler {
                             screen = viewerReturnScreen
@@ -476,15 +544,32 @@ fun historySafeUrl(raw: String): String = try {
     raw.substringBefore('#')
 }
 
-fun friendlyError(e: Throwable): String = when (e) {
-    is HttpStatusException -> when (e.status) {
-        404 -> "Không tìm thấy tài nguyên (404). Kiểm tra lại link."
-        403 -> "Bị từ chối (403) — GitHub có thể đã hết lượt dùng không token. Thêm token ở trang chủ rồi thử lại."
-        429 -> "Quá nhiều yêu cầu (429). Đợi một lát rồi thử lại."
-        else -> "Lỗi máy chủ (${e.status}). Thử lại sau."
+fun friendlyError(e: Throwable): String {
+    // Transport wraps network cause in SourceException; walk chain first.
+    if (generateSequence(e as Throwable?) { it.cause }.any {
+            it is java.net.UnknownHostException || it is java.net.ConnectException ||
+                it is java.net.SocketTimeoutException
+        }
+    ) {
+        return "Không kết nối được. Kiểm tra mạng."
     }
-    is UnknownHostException, is ConnectException, is SocketTimeoutException ->
-        "Không kết nối được mạng. Kiểm tra Wi-Fi/4G rồi thử lại."
-    is SourceException -> e.message ?: "Không tải được nguồn. Thử lại."
-    else -> e.message?.takeIf { it.isNotBlank() } ?: "Đã xảy ra lỗi. Thử lại."
+    return when (e) {
+        is HttpStatusException -> when (e.status) {
+            401 -> "Token không hợp lệ hoặc thiếu quyền."
+            403 -> if (e.url.contains("api.github.com") ||
+                (e.message?.contains("rate limit", ignoreCase = true) == true)
+            ) {
+                "Bị từ chối (403) — GitHub có thể đã hết lượt dùng không token. Thêm token ở trang chủ rồi thử lại."
+            } else {
+                "Không có quyền truy cập (403)."
+            }
+            404 -> "Không tìm thấy tài nguyên (404). Kiểm tra lại link."
+            429 -> "Quá nhiều yêu cầu (429). Đợi một lát rồi thử lại."
+            else -> "Lỗi máy chủ (${e.status}). Thử lại sau."
+        }
+        is UnknownHostException, is ConnectException, is SocketTimeoutException ->
+            "Không kết nối được. Kiểm tra mạng."
+        is SourceException -> e.message ?: "Không tải được nguồn. Thử lại."
+        else -> e.message?.takeIf { it.isNotBlank() } ?: "Đã xảy ra lỗi. Thử lại."
+    }
 }
