@@ -133,7 +133,7 @@ class TarClientTest {
     @Test
     fun gnuLongNameAndPaxPathApplyToNextEntry() {
         val longName = "very/long/path/that/exceeds/one/hundred/characters/in/total/for/testing/purposes/file.txt"
-        val longEntry = entry("././@LongLink", text(longName))
+        val longEntry = entry("././@LongLink", text(longName), 'L')
         val paxBodyText = "path=pax/real/name.txt"
         var recordLen = paxBodyText.length + 2 // digits+space, plus trailing \n, fixed-point below
         while (true) {
