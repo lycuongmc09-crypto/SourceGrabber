@@ -5,6 +5,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,9 +35,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -67,6 +75,29 @@ fun BrowserScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var query by remember(snapshot.sourceUrl) { mutableStateOf("") }
+    var sortKey by remember(snapshot.sourceUrl) { mutableStateOf("path") }
+    var ascending by remember(snapshot.sourceUrl) { mutableStateOf(true) }
+    var sortExpanded by remember { mutableStateOf(false) }
+    var selectedLanguage by remember(snapshot.sourceUrl) { mutableStateOf<String?>(null) }
+    var textOnly by remember(snapshot.sourceUrl) { mutableStateOf(false) }
+
+    fun langOf(path: String): String =
+        TextUtils.languageFor(path).ifBlank { "Khác" }
+
+    val topLanguages = remember(snapshot) {
+        snapshot.entries
+            .groupingBy { langOf(it.path) }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
+            .take(6)
+            .map { it.key }
+    }
+    val readmeEntry = remember(snapshot) {
+        snapshot.entries.firstOrNull {
+            !it.path.contains('/') && it.path.equals("README.md", ignoreCase = true)
+        }
+    }
 
     val languages = remember(snapshot) {
         snapshot.entries
@@ -77,14 +108,33 @@ fun BrowserScreen(
     }
     val binaryCount = remember(snapshot) { snapshot.entries.count { it.kind == FileKind.BINARY } }
 
-    val filtered = remember(snapshot, query) {
-        val q = query.trim()
-        val all = if (q.isBlank()) snapshot.entries
-        else snapshot.entries.filter {
-            it.path.contains(q, ignoreCase = true) ||
-                TextUtils.languageFor(it.path).contains(q, ignoreCase = true)
+    val filtered by remember(snapshot, query, selectedLanguage, textOnly, sortKey, ascending) {
+        derivedStateOf {
+            val q = query.trim()
+            var all = snapshot.entries
+            if (selectedLanguage != null) {
+                all = all.filter { langOf(it.path) == selectedLanguage }
+            }
+            if (textOnly) {
+                all = all.filter { it.kind == FileKind.TEXT }
+            }
+            if (q.isNotBlank()) {
+                all = all.filter {
+                    it.path.contains(q, ignoreCase = true) ||
+                        TextUtils.languageFor(it.path).contains(q, ignoreCase = true)
+                }
+            }
+            when (sortKey) {
+                "size" -> if (ascending) all.sortedBy { it.size } else all.sortedByDescending { it.size }
+                "name" -> if (ascending) {
+                    all.sortedWith(compareBy({ it.path.substringAfterLast('/').lowercase() }, { it.path.lowercase() }))
+                } else {
+                    all.sortedWith(compareByDescending<FileEntry> { it.path.substringAfterLast('/').lowercase() }
+                        .thenByDescending { it.path.lowercase() })
+                }
+                else -> if (ascending) all.sortedBy { it.path.lowercase() } else all.sortedByDescending { it.path.lowercase() }
+            }
         }
-        all.sortedBy { it.path.lowercase() }
     }
     val grouped: List<Pair<String, List<FileEntry>>> = remember(filtered) {
         filtered.groupBy { entry ->
@@ -252,6 +302,103 @@ fun BrowserScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    IconButton(onClick = { sortExpanded = true }) {
+                        Icon(
+                            painterResource(R.drawable.ic_chevron),
+                            contentDescription = "Sắp xếp",
+                            modifier = Modifier.graphicsLayer { rotationZ = 90f },
+                        )
+                    }
+                    DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                        listOf("name" to "Tên", "size" to "Kích thước", "path" to "Đường dẫn").forEach { (key, label) ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (sortKey == key) "$label  ${if (ascending) "A→Z" else "Z→A"}" else label,
+                                        fontWeight = if (sortKey == key) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    if (sortKey == key) {
+                                        ascending = !ascending
+                                    } else {
+                                        sortKey = key
+                                        ascending = key != "size"
+                                    }
+                                    sortExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+                Text(
+                    when (sortKey) {
+                        "name" -> "Tên"
+                        "size" -> "Kích thước"
+                        else -> "Đường dẫn"
+                    } + "  ${if (ascending) "A→Z" else "Z→A"}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = selectedLanguage == null,
+                    onClick = { selectedLanguage = null },
+                    label = { Text("Tất cả") },
+                )
+                topLanguages.forEach { lang ->
+                    FilterChip(
+                        selected = selectedLanguage == lang,
+                        onClick = { selectedLanguage = if (selectedLanguage == lang) null else lang },
+                        label = { Text(lang) },
+                    )
+                }
+                FilterChip(
+                    selected = textOnly,
+                    onClick = { textOnly = !textOnly },
+                    label = { Text("Chỉ văn bản") },
+                )
+            }
+
+            if (readmeEntry != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("README", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "Tài liệu của dự án",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(onClick = { onOpenFile(readmeEntry) }) { Text("Mở") }
+                    }
+                }
+            }
 
             if (snapshot.entries.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

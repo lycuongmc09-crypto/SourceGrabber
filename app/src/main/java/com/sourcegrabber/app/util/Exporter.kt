@@ -13,10 +13,14 @@ import com.sourcegrabber.app.core.SourceException
 import com.sourcegrabber.app.core.SourceLoader
 import com.sourcegrabber.app.core.SourceRef
 import com.sourcegrabber.app.core.SourceSnapshot
+import com.google.gson.JsonObject
 import com.sourcegrabber.app.core.TextUtils
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -34,7 +38,9 @@ object Exporter {
         ref: SourceRef,
         snapshot: SourceSnapshot,
         loader: SourceLoader,
-        onProgress: (done: Int, total: Int) -> Unit,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        onFile: (String) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
     ): ExportResult {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val unique = "${System.currentTimeMillis() % 100_000_000}${java.util.UUID.randomUUID().toString().take(4)}"
@@ -43,8 +49,25 @@ object Exporter {
         var written = 0
         var failures = 0
         ZipOutputStream(FileOutputStream(outFile), StandardCharsets.UTF_8).use { zip ->
+            val exportedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                .apply { timeZone = TimeZone.getTimeZone("UTC") }
+                .format(java.util.Date())
+            val manifest = JsonObject().apply {
+                addProperty("app", "SourceGrabber")
+                addProperty("sourceUrl", snapshot.sourceUrl)
+                addProperty("displayName", snapshot.displayName)
+                addProperty("exportedAt", exportedAt)
+                addProperty("fileCount", snapshot.entries.size)
+            }
+            zip.putNextEntry(ZipEntry("manifest.json").apply {
+                time = System.currentTimeMillis()
+            })
+            zip.write(manifest.toString().toByteArray(StandardCharsets.UTF_8))
+            zip.closeEntry()
             snapshot.entries.forEachIndexed { index, entry ->
+                if (isCancelled()) throw kotlinx.coroutines.CancellationException("Đã hủy xuất ZIP")
                 onProgress(index, snapshot.entries.size)
+                onFile(entry.path)
                 try {
                     val content = loader.fetchContent(ref, entry)
                     val sanitized = TextUtils.sanitizeZipPath(entry.path)
@@ -53,7 +76,9 @@ object Exporter {
                         return@forEachIndexed
                     }
                     val name = uniqueName(sanitized, usedNames)
-                    zip.putNextEntry(ZipEntry(name))
+                    zip.putNextEntry(ZipEntry(name).apply {
+                        time = System.currentTimeMillis()
+                    })
                     zip.write(content.bytes)
                     zip.closeEntry()
                     written++

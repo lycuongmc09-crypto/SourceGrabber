@@ -7,6 +7,7 @@ import org.json.JSONArray
 class PrefsStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("sourcegrabber", Context.MODE_PRIVATE)
+    private val secureTokenStore = SecureTokenStore(context)
 
     fun loadHistory(): List<String> {
         val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
@@ -34,10 +35,23 @@ class PrefsStore(context: Context) {
         prefs.edit().remove(KEY_HISTORY).apply()
     }
 
-    fun loadToken(): String = prefs.getString(KEY_TOKEN, "") ?: ""
+    fun loadToken(): String {
+        secureTokenStore.loadToken()?.let { return it }
+        val legacy = prefs.getString(KEY_TOKEN, null)?.trim().orEmpty()
+        if (legacy.isEmpty()) return ""
+        secureTokenStore.saveToken(legacy)
+        prefs.edit().remove(KEY_TOKEN).apply()
+        return legacy
+    }
 
     fun saveToken(token: String) {
-        prefs.edit().putString(KEY_TOKEN, token.trim()).apply()
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) {
+            secureTokenStore.clearToken()
+        } else {
+            secureTokenStore.saveToken(trimmed)
+        }
+        prefs.edit().remove(KEY_TOKEN).apply()
     }
 
     companion object {

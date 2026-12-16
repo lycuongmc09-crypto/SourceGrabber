@@ -12,3 +12,30 @@ Check: `./gradlew testDebugUnitTest assembleDebug` (GitHub Actions, artifact APK
 Kết quả: CI xanh (run 49249282252, job build 1m05s), 45 unit tests pass, APK debug trong artifacts của run + `SourceGrabber-debug.apk` ở Desktop. Audit findings HIGH/MED đã sửa (slash-branch, redirect thủ công, ZIP cache/dedupe, cảnh báo ZIP thiếu tệp, preview trên IO, history redaction, cleartext cho link user dán, MediaStore pending).
 Critical path: T1 -> (T2,T3,T4 song song) -> T5 -> CI/APK
 Tính năng: dán link (GitHub repo/tree/blob, raw, web, .zip) -> cây tệp + thống kê -> xem code (số dòng, highlight, tìm trong file, wrap, copy/share) -> tải ZIP toàn bộ (Downloads/share) -> lịch sử. Giới hạn: file 64MB/lượt tải, ZIP 100MB, GitHub API không token 60 req/h (có ô token tuỳ chọn).
+
+# Plan Round 2: hoàn thiện + bổ sung (Feature/Polish, turbo 20 agents)
+Contract v1: `core/Models.kt` frozen — không đổi. Facade `core/SourceLoader.kt` giữ nguyên API.
+Check: CI `./gradlew testDebugUnitTest assembleDebug` + job release R8.
+## Wave 1 (12 agents, file ownership rời nhau)
+- R2-T1 | A1 | files: MainActivity.kt, AndroidManifest.xml, res/xml/shortcuts.xml | share-intent + launcher shortcuts + initial_url | status: doing
+- R2-T2 | A2 | files: core/SourceSearch.kt, test/SourceSearchTest.kt | tìm nội dung toàn snapshot (coroutine, giới hạn 2MB/tệp) | status: doing
+- R2-T3 | A3 | files: core/GitHubMeta.kt, test/GitHubMetaTest.kt | metadata repo (stars/description/license) | status: doing
+- R2-T4 | A4 | files: ui/BrowserScreen.kt | sort + lọc ngôn ngữ + chỉ văn bản + card README | status: doing
+- R2-T5 | A5 | files: ui/ViewerScreen.kt | nhảy tới dòng + dialog thông tin tệp/mở raw | status: doing
+- R2-T6 | A6 | files: ui/HomeScreen.kt | antislop: bỏ 3 feature card trùng, empty history thật, nhịp spacing | status: doing
+- R2-T7 | A7 | files: ui/Theme.kt, ui/Highlight.kt, ui/Components.kt | typography/shapes/dark palette + CodePalette + components | status: doing
+- R2-T8 | A8 | files: data/SessionCodec.kt, data/SessionStore.kt, test/SessionCodecTest.kt | lưu/khôi phục phiên cuối | status: doing
+- R2-T9 | A9 | files: data/SecureTokenStore.kt, data/PrefsStore.kt | mã hoá token bằng Android Keystore | status: doing
+- R2-T10 | A10 | files: util/Exporter.kt | manifest.json + onFile + cancel | status: doing
+- R2-R1 | reader | audit antislop-ui 5 file UI | status: doing
+- R2-R2 | reader | audit runtime Android/lifecycle/FileProvider | status: doing
+## Wave 2 (sau khi merge + CI)
+- R2-T11 | search UI: ui/SearchScreen.kt + MainActivity + Viewer initialLine | depends: T2,T5
+- R2-T12 | MainActivity: khôi phục phiên + tiến trình xuất ZIP theo tệp/huỷ | depends: T1,T8,T10
+- R2-T13 | accessibility pass (contentDescription, touch target, semantics) toàn UI | depends: T11
+- R2-T14 | CI: job release R8 + lint (không chặn) + artifact | depends: merge wave 1
+- R2-T15 | icon monochrome Android 13 + splash values-v31 | depends: -
+- R2-T16 | core/UrlSafety.kt (historySafeUrl tách khỏi MainActivity) + test | depends: T12
+- R2-T17 | README/docs kiến trúc + tính năng + build | depends: merge
+- R2-R3/R4 | reader verify compile-risk + performance/memory | depends: merge wave 2
+Critical path: wave1 merge -> CI -> T11 -> T12 -> T13 -> final CI -> APK Desktop.

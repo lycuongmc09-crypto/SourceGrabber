@@ -1,7 +1,12 @@
 package com.sourcegrabber.app.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +23,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,6 +59,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +81,7 @@ private const val PREVIEW_BYTES = 2 * 1024 * 1024
 @Composable
 fun ViewerScreen(
     entry: FileEntry,
-    fetchContent: (FileEntry) -> FileContent,
+    fetchContent: suspend (FileEntry) -> FileContent,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -89,6 +97,10 @@ fun ViewerScreen(
     var showSearch by rememberSaveable(entry.path) { mutableStateOf(false) }
     var query by remember(entry.path) { mutableStateOf("") }
     var currentMatch by remember(entry.path) { mutableIntStateOf(0) }
+    var showGoToLine by remember(entry.path) { mutableStateOf(false) }
+    var goToLineText by remember(entry.path) { mutableStateOf("") }
+    var goToLineError by remember(entry.path) { mutableStateOf<String?>(null) }
+    var showInfo by remember(entry.path) { mutableStateOf(false) }
 
     LaunchedEffect(entry.path, retryKey) {
         content = null
@@ -206,6 +218,11 @@ fun ViewerScreen(
                         Icon(painterResource(R.drawable.ic_back), contentDescription = "Quay lại")
                     }
                 },
+                actions = {
+                    IconButton(onClick = { showInfo = true }) {
+                        Icon(painterResource(R.drawable.ic_link), contentDescription = "Thông tin tệp")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),
@@ -309,6 +326,14 @@ fun ViewerScreen(
                             showSearch = !showSearch
                             if (!showSearch) { query = ""; currentMatch = 0 }
                         }
+                        TextButton(
+                            onClick = {
+                                goToLineText = ""
+                                goToLineError = null
+                                showGoToLine = true
+                            },
+                            enabled = lines.isNotEmpty(),
+                        ) { Text("Tới dòng") }
                         FilterChip(
                             selected = wrap,
                             onClick = { wrap = !wrap },
@@ -426,6 +451,102 @@ fun ViewerScreen(
                 }
             }
         }
+    }
+    if (showGoToLine) {
+        AlertDialog(
+            onDismissRequest = { showGoToLine = false },
+            title = { Text("Tới dòng") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = goToLineText,
+                        onValueChange = {
+                            goToLineText = it.filter { ch -> ch.isDigit() }
+                            goToLineError = null
+                        },
+                        label = { Text("Số dòng") },
+                        singleLine = true,
+                        isError = goToLineError != null,
+                        supportingText = {
+                            val err = goToLineError
+                            if (err != null) Text(err)
+                            else if (lines.isNotEmpty()) Text("Từ 1 đến ${lines.size}")
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = goToLineText.toIntOrNull()
+                    if (target == null || target < 1 || target > lines.size) {
+                        goToLineError = if (lines.isEmpty()) "Chưa có dòng nào để tới."
+                        else "Nhập số dòng từ 1 đến ${lines.size}."
+                    } else {
+                        showGoToLine = false
+                        val index = target - 1
+                        scope.launch { listState.animateScrollToItem(index) }
+                    }
+                }) { Text("Đi tới") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGoToLine = false }) { Text("Hủy") }
+            },
+        )
+    }
+
+    if (showInfo) {
+        val infoSize = if (entry.size < 0) "Không rõ" else TextUtils.formatSize(entry.size)
+        val infoLanguage = TextUtils.languageFor(entry.path).ifBlank { "Khác" }
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text("Thông tin tệp") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Đường dẫn:\n${entry.path}")
+                    Text("Kích thước: $infoSize")
+                    Text("Ngôn ngữ: $infoLanguage")
+                    val url = entry.sourceUrl
+                    if (!url.isNullOrBlank()) {
+                        SelectionContainer {
+                            Text(
+                                url,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val info = buildString {
+                        appendLine(entry.path)
+                        appendLine(infoSize)
+                        appendLine(infoLanguage)
+                        entry.sourceUrl?.takeIf { it.isNotBlank() }?.let { append(it) }
+                    }.trimEnd()
+                    clipboard.setText(AnnotatedString(info))
+                    toast("Đã sao chép thông tin tệp")
+                }) { Text("Sao chép") }
+            },
+            dismissButton = {
+                Row {
+                    val url = entry.sourceUrl
+                    if (!url.isNullOrBlank()) {
+                        TextButton(onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            } catch (e: ActivityNotFoundException) {
+                                toast("Không mở được liên kết")
+                            }
+                        }) { Text("Mở") }
+                    }
+                    TextButton(onClick = { showInfo = false }) { Text("Đóng") }
+                }
+            },
+        )
     }
 }
 

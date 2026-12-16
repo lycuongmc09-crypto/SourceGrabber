@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_code"
+        android:shortcutId="github_sample"
+        android:shortcutLongLabel="GitHub repo mẫu"
+        android:shortcutShortLabel="GitHub repo mẫu">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.sourcegrabber.app.MainActivity"
+            android:targetPackage="com.sourcegrabber.app">
+            <extra android:name="initial_url" android:value="https://github.com/octocat/Hello-World" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_link"
+        android:shortcutId="webpage"
+        android:shortcutLongLabel="Trang web"
+        android:shortcutShortLabel="Trang web">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.sourcegrabber.app.MainActivity"
+            android:targetPackage="com.sourcegrabber.app">
+            <extra android:name="initial_url" android:value="https://example.com" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_archive"
+        android:shortcutId="zip_file"
+        android:shortcutLongLabel="File ZIP"
+        android:shortcutShortLabel="File ZIP">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.sourcegrabber.app.MainActivity"
+            android:targetPackage="com.sourcegrabber.app">
+            <extra android:name="initial_url" android:value="https://github.com/octocat/Hello-World/archive/refs/heads/master.zip" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

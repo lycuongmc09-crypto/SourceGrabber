@@ -116,11 +116,6 @@ fun HomeScreen(
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                         )
-                        Text(
-                            "Lấy toàn bộ mã nguồn từ link — nhanh & nhẹ",
-                            color = Color(0xFF99F6E4),
-                            fontSize = 13.sp,
-                        )
                     }
                 }
             }
@@ -128,10 +123,11 @@ fun HomeScreen(
 
         Column(
             modifier = Modifier.padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Spacer(Modifier.height(2.dp))
 
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "Dán link vào đây",
                 fontSize = 17.sp,
@@ -155,6 +151,12 @@ fun HomeScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
             )
+            Text(
+                "Dán link GitHub, raw file, trang web hoặc .zip",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
@@ -211,13 +213,6 @@ fun HomeScreen(
                 }
             }
 
-            Text(
-                "Hỗ trợ: repo/thư mục/file GitHub, file raw, trang web (HTML/CSS/JS), file .zip. " +
-                    "Cây tệp hiện ngay; nội dung từng file tải khi bạn mở.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-            )
-
             // GitHub token (optional)
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -244,13 +239,13 @@ fun HomeScreen(
                         )
                     }
                     if (showToken) {
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         Text(
                             "Không token GitHub chỉ cho 60 yêu cầu/giờ cho mỗi IP. Token chỉ lưu trong app này trên máy bạn.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         OutlinedTextField(
                             value = tokenField,
                             onValueChange = { tokenField = it },
@@ -260,7 +255,7 @@ fun HomeScreen(
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { onSaveToken(tokenField) },
@@ -288,22 +283,34 @@ fun HomeScreen(
                 }
             }
 
-            // Feature notes
-            FeatureRow(
-                icon = R.drawable.ic_bolt,
-                title = "Nhanh theo từng bước",
-                body = "Repo lớn chỉ tải danh sách tệp trước — không phải chờ tải hết mới xem được.",
-            )
-            FeatureRow(
-                icon = R.drawable.ic_archive,
-                title = "ZIP toàn bộ trong một chạm",
-                body = "Tải cả gói mã nguồn về Downloads/SourceGrabber hoặc chia sẻ file ZIP cho người khác.",
-            )
-            FeatureRow(
-                icon = R.drawable.ic_check,
-                title = "Riêng tư, không quảng cáo",
-                body = "Chỉ quyền INTERNET. Mã nguồn chỉ nằm trên máy bạn.",
-            )
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Khả năng", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    listOf(
+                        "GitHub: toàn bộ tệp của repo, nhánh và thư mục con",
+                        "Trang web: HTML và tài nguyên cùng origin",
+                        "Tệp .zip: giải nén và duyệt nội dung",
+                    ).forEach { line ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                painterResource(R.drawable.ic_check),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text(line, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
 
             // History
             if (history.isNotEmpty()) {
@@ -375,6 +382,19 @@ fun HomeScreen(
                         }
                     }
                 }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Lịch sử",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Chưa có lịch sử. Link bạn tải sẽ xuất hiện ở đây.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    )
+                }
             }
 
             Text(
@@ -388,30 +408,3 @@ fun HomeScreen(
     }
 }
 
-@Composable
-private fun FeatureRow(icon: Int, title: String, body: String) {
-    Row(verticalAlignment = Alignment.Top) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Spacer(Modifier.size(12.dp))
-        Column {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Text(
-                body,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-            )
-        }
-    }
-}

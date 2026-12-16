@@ -1,5 +1,6 @@
 package com.sourcegrabber.app
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourcegrabber.app.core.FileEntry
@@ -46,6 +48,7 @@ import com.sourcegrabber.app.core.SourceRef
 import com.sourcegrabber.app.core.SourceSnapshot
 import com.sourcegrabber.app.core.SourceUrlParser
 import com.sourcegrabber.app.data.PrefsStore
+import com.sourcegrabber.app.data.SessionStore
 import com.sourcegrabber.app.ui.BrowserScreen
 import com.sourcegrabber.app.ui.HomeScreen
 import com.sourcegrabber.app.ui.SourceGrabberTheme
@@ -62,14 +65,45 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    // (nonce, url): nonce ensures a re-delivered identical URL still fetches once per intent.
+    private var pendingIntentUrl by mutableStateOf<Pair<Long, String>?>(null)
+    private var intentCounter = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        acceptIntent(intent)
         setContent {
             SourceGrabberTheme {
-                AppRoot()
+                AppRoot(
+                    externalUrl = pendingIntentUrl,
+                    restoreSession = savedInstanceState != null,
+                )
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptIntent(intent)
+    }
+
+    private fun acceptIntent(intent: Intent?) {
+        val url = extractUrlFromIntent(intent) ?: return
+        pendingIntentUrl = (++intentCounter) to url
+    }
+}
+
+private val SharedUrlRegex = Regex("""https?://\S+""")
+private const val TRAILING_URL_PUNCTUATION = ",.;)]}'\""
+
+/** URL from a launcher shortcut extra, or first http(s) URL in shared text (ACTION_SEND). */
+fun extractUrlFromIntent(intent: Intent?): String? {
+    if (intent == null) return null
+    intent.getStringExtra("initial_url")?.takeIf { it.isNotBlank() }?.let { return it.trim() }
+    if (intent.action != Intent.ACTION_SEND) return null
+    val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
+    return SharedUrlRegex.find(text)?.value?.trimEnd { it in TRAILING_URL_PUNCTUATION }
 }
 
 private const val SCREEN_HOME = "home"
@@ -77,9 +111,13 @@ private const val SCREEN_BROWSER = "browser"
 private const val SCREEN_VIEWER = "viewer"
 
 @Composable
-private fun AppRoot() {
+private fun AppRoot(
+    externalUrl: Pair<Long, String>? = null,
+    restoreSession: Boolean = false,
+) {
     val context = LocalContext.current
     val prefs = remember { PrefsStore(context) }
+    val sessionStore = remember { SessionStore(context) }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -98,7 +136,19 @@ private fun AppRoot() {
     var errorText by remember { mutableStateOf<String?>(null) }
 
     var zipProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var zipFile by remember { mutableStateOf("") }
     var zipJob by remember { mutableStateOf<Job?>(null) }
+
+    var pendingUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var consumedNonce by rememberSaveable { mutableStateOf(-1L) }
+
+    // Rotation/process recreation: bring back the repo the user was browsing.
+    LaunchedEffect(Unit) {
+        if (!restoreSession || screen != SCREEN_BROWSER) return@LaunchedEffect
+        val saved = withContext(Dispatchers.IO) { sessionStore.load() } ?: return@LaunchedEffect
+        ref = saved.ref
+        snapshot = saved.snapshot
+    }
 
     LaunchedEffect(errorText) {
         val msg = errorText
@@ -122,10 +172,12 @@ private fun AppRoot() {
         scope.launch {
             try {
                 val snap = withContext(Dispatchers.IO) { loader.load(sourceRef) }
-                ref = loader.effectiveRef(sourceRef, snap)
+                val effective = loader.effectiveRef(sourceRef, snap)
+                ref = effective
                 snapshot = snap
                 selectedEntry = null
                 screen = SCREEN_BROWSER
+                launch(Dispatchers.IO) { sessionStore.save(effective, snap) }
                 prefs.addHistory(historySafeUrl(sourceRef.canonicalUrl()))
                 history = prefs.loadHistory()
                 if (snap.entries.isEmpty()) {
@@ -141,17 +193,39 @@ private fun AppRoot() {
         }
     }
 
+    LaunchedEffect(externalUrl?.first) {
+        val (nonce, url) = externalUrl ?: return@LaunchedEffect
+        if (nonce == consumedNonce) return@LaunchedEffect
+        consumedNonce = nonce
+        pendingUrl = url
+    }
+
+    LaunchedEffect(pendingUrl) {
+        val url = pendingUrl ?: return@LaunchedEffect
+        pendingUrl = null
+        input = url
+        screen = SCREEN_HOME
+        startFetch(url)
+    }
+
     fun exportZip(shareAfter: Boolean) {
         val currentRef = ref ?: return
         val snap = snapshot ?: return
         if (zipJob != null) return
+        zipFile = ""
         zipProgress = 0 to snap.entries.size
         zipJob = scope.launch {
             try {
                 val built = withContext(Dispatchers.IO) {
-                    Exporter.buildZip(context, currentRef, snap, loader) { done, total ->
-                        scope.launch { zipProgress = done to total }
-                    }
+                    Exporter.buildZip(
+                        context = context,
+                        ref = currentRef,
+                        snapshot = snap,
+                        loader = loader,
+                        onProgress = { done, total -> scope.launch { zipProgress = done to total } },
+                        onFile = { path -> scope.launch { zipFile = path } },
+                        isCancelled = { zipJob?.isCancelled == true },
+                    )
                 }
                 val savedPath: String? = if (shareAfter) null else withContext(Dispatchers.IO) {
                     Exporter.saveToDownloads(context, built.file, "application/zip")
@@ -295,6 +369,15 @@ private fun AppRoot() {
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                         Text("Đang tải tệp $done/$total…")
+                        if (zipFile.isNotBlank()) {
+                            Text(
+                                text = zipFile,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     } else {
                         CircularProgressIndicator()
                     }
