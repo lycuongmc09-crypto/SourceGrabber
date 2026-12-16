@@ -73,13 +73,13 @@ Bản đồ module (chi tiết xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md))
 - `ui/` — các màn hình Compose: `HomeScreen`, `BrowserScreen`, `ViewerScreen`, `SearchScreen`, `MarkdownScreen`, `BinaryPreview`, cùng `Theme.kt`, `Highlight.kt`, `Components.kt`; điều hướng và intent nằm trong `MainActivity.kt`.
 - `util/` — `Exporter`: build ZIP streaming kèm `manifest.json`, lưu Downloads, chia sẻ file/text.
 
-Test: **154 unit test** trong `app/src/test` (14 file: `UrlParserTest`, `UrlParserProvidersTest`, `GitHubClientTest`, `GitLabClientTest`, `GistClientTest`, `TarClientTest`, `GitHubMetaTest`, `WebAndZipTest`, `TextUtilsTest`, `SourceSearchTest`, `SessionCodecTest`, `CodeHighlighterTest`, `MarkdownTest`, `BinaryPreviewTest`).
+Test: **157 unit test** trong `app/src/test` (14 file: `UrlParserTest`, `UrlParserProvidersTest`, `GitHubClientTest`, `GitLabClientTest`, `GistClientTest`, `TarClientTest`, `GitHubMetaTest`, `WebAndZipTest`, `TextUtilsTest`, `SourceSearchTest`, `SessionCodecTest`, `CodeHighlighterTest`, `MarkdownTest`, `BinaryPreviewTest`).
 
 ## CI
 
 Workflow `.github/workflows/build.yml` (chạy trên push `main` trừ thay đổi chỉ gồm `**.md`/`docs/**`, pull request và `workflow_dispatch`; concurrency hủy run cũ cùng ref):
 
-- Job `build`: `./gradlew testDebugUnitTest assembleDebug`, upload artifact `SourceGrabber-debug` (14 ngày).
+- Job `build`: `./gradlew testDebugUnitTest assembleDebug`, upload artifact `SourceGrabber-debug` (14 ngày); khi test fail còn upload `test-report` (3 ngày) để xem chi tiết.
 - Job `release`: `./gradlew assembleRelease`, upload artifact `SourceGrabber-release-unsigned` (APK chưa ký, 14 ngày).
 - Job `lint`: `./gradlew lintDebug` (`continue-on-error: true`), upload báo cáo lint kể cả khi lỗi.
 

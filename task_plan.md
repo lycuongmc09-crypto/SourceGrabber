@@ -65,3 +65,8 @@ Contract v2: `Models.kt` thêm `SourceRef.GitLab/GitLabFile/Gist/TarFileRef`; `S
 - MainActivity: route `SCREEN_README` (tải README bằng loader, MarkdownScreen), xuất ZIP theo subset đã chọn, deep link `sourcegrabber://open?url=…`.
 - Manifest: thêm intent-filter VIEW/BROWSABLE cho deep link; Home gợi ý thêm GitLab repo.
 - Hạn chế còn lại: GitLab không token, branch `/` trong `/-/tree` chưa tách, self-hosted cần marker `/-/`; chưa test thiết bị thật.
+## Kết quả Round 3
+- CI xanh run `49734538297` (commit `bdb9d0f`): build + release (R8) + lint đều success; **157 unit test** pass.
+- APK debug: `C:\Users\Admin\Desktop\SourceGrabber-debug.apk`, 9.987.235 bytes, SHA-256 `17585A2C96D550F5E1073765F898B3928C4048EB0DB3770298A67A5AA0F70D5E`.
+- Sửa sau CI đỏ: `CodeHighlighter.tripleQuotes` sai kiểu, `TarClient.stringField` thiếu tham số, fixture GNU longname sai typeflag, fake GitLab pagination match nhầm `page=1` trong `per_page=100`, gist revision/`.git` suffix, GitLab self-hosted port/scheme, `effectiveRef` cho file ref.
+- Còn lại: chưa chạy thiết bị thật; GitLab branch `/`, self-hosted thiếu marker `/-/`.
