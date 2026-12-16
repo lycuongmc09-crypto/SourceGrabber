@@ -82,6 +82,41 @@ sealed interface SourceRef {
     data class ZipFileRef(val url: String, val fileName: String) : SourceRef {
         override fun canonicalUrl(): String = url
     }
+
+    /** GitLab (gitlab.com or a URL using gitlab-style /-/tree|blob paths). */
+    data class GitLab(
+        val host: String,
+        val projectPath: String,
+        val branch: String? = null,
+        val subPath: String = "",
+    ) : SourceRef {
+        override fun canonicalUrl(): String = buildString {
+            append("https://").append(host).append('/').append(projectPath)
+            if (!branch.isNullOrBlank()) {
+                append("/-/tree/").append(branch)
+                if (subPath.isNotBlank()) append('/').append(subPath)
+            }
+        }
+    }
+
+    data class GitLabFile(
+        val host: String,
+        val projectPath: String,
+        val branch: String?,
+        val path: String,
+    ) : SourceRef {
+        override fun canonicalUrl(): String =
+            "https://$host/$projectPath/-/blob/${branch.orEmpty()}/$path"
+    }
+
+    data class Gist(val gistId: String, val fileName: String? = null) : SourceRef {
+        override fun canonicalUrl(): String = "https://gist.github.com/$gistId"
+    }
+
+    /** tar / tar.gz / tgz archive fetched whole and listed in memory. */
+    data class TarFileRef(val url: String, val fileName: String) : SourceRef {
+        override fun canonicalUrl(): String = url
+    }
 }
 
 open class SourceException(message: String, cause: Throwable? = null) : Exception(message, cause)

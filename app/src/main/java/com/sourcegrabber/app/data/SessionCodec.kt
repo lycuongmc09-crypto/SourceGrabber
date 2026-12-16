@@ -54,6 +54,25 @@ object SessionCodec {
             is SourceRef.ZipFileRef -> {
                 o.addProperty("type", "zip"); o.addProperty("url", ref.url); o.addProperty("fileName", ref.fileName)
             }
+            is SourceRef.GitLab -> {
+                o.addProperty("type", "gitlab")
+                o.addProperty("host", ref.host); o.addProperty("projectPath", ref.projectPath)
+                if (ref.branch != null) o.addProperty("branch", ref.branch)
+                o.addProperty("subPath", ref.subPath)
+            }
+            is SourceRef.GitLabFile -> {
+                o.addProperty("type", "gitlab_file")
+                o.addProperty("host", ref.host); o.addProperty("projectPath", ref.projectPath)
+                if (ref.branch != null) o.addProperty("branch", ref.branch)
+                o.addProperty("path", ref.path)
+            }
+            is SourceRef.Gist -> {
+                o.addProperty("type", "gist"); o.addProperty("gistId", ref.gistId)
+                if (ref.fileName != null) o.addProperty("fileName", ref.fileName)
+            }
+            is SourceRef.TarFileRef -> {
+                o.addProperty("type", "tar"); o.addProperty("url", ref.url); o.addProperty("fileName", ref.fileName)
+            }
         }
         return o
     }
@@ -66,6 +85,20 @@ object SessionCodec {
             "raw" -> SourceRef.RawFile(str("url") ?: "", str("fileName") ?: "")
             "web" -> SourceRef.WebPage(str("url") ?: "")
             "zip" -> SourceRef.ZipFileRef(str("url") ?: "", str("fileName") ?: "")
+            "gitlab" -> SourceRef.GitLab(
+                str("host") ?: "gitlab.com",
+                str("projectPath") ?: "",
+                str("branch"),
+                str("subPath") ?: "",
+            )
+            "gitlab_file" -> SourceRef.GitLabFile(
+                str("host") ?: "gitlab.com",
+                str("projectPath") ?: "",
+                str("branch"),
+                str("path") ?: "",
+            )
+            "gist" -> SourceRef.Gist(str("gistId") ?: "", str("fileName"))
+            "tar" -> SourceRef.TarFileRef(str("url") ?: "", str("fileName") ?: "")
             else -> null
         }
     }

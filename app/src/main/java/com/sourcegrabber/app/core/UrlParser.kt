@@ -7,6 +7,7 @@ import java.util.Locale
 object SourceUrlParser {
 
     private val NAME_REGEX = Regex("[A-Za-z0-9_.\\-]+")
+    private val GIST_ID_REGEX = Regex("[0-9a-fA-F]{5,}")
     private val SCHEME_REGEX = Regex("^([A-Za-z][A-Za-z0-9+.\\-]*):(.*)$")
 
     fun parse(raw: String): Result<SourceRef> = try {
@@ -42,18 +43,79 @@ object SourceUrlParser {
         val segments = (uri.path ?: "").split('/').filter { it.isNotEmpty() }
         val normalizedWithQuery = normalized(uri, scheme, host, includeQuery = true)
         val normalizedNoQuery = normalized(uri, scheme, host, includeQuery = false)
-        val isZip = segments.lastOrNull()?.endsWith(".zip", ignoreCase = true) == true
+        val lastName = segments.lastOrNull()
+        val isZip = lastName?.endsWith(".zip", ignoreCase = true) == true
+        val isTar = lastName != null && isTarName(lastName)
 
         fun zipRef(): SourceRef.ZipFileRef = SourceRef.ZipFileRef(
             url = normalizedWithQuery,
-            fileName = segments.lastOrNull()?.takeIf { it.isNotBlank() } ?: "archive.zip",
+            fileName = lastName?.takeIf { it.isNotBlank() } ?: "archive.zip",
+        )
+
+        fun tarRef(): SourceRef.TarFileRef = SourceRef.TarFileRef(
+            url = normalizedWithQuery,
+            fileName = lastName ?: "archive.tar",
         )
 
         return when (host) {
-            "github.com", "www.github.com" -> githubRef(segments, normalizedNoQuery, ::zipRef, raw)
+            "github.com", "www.github.com" ->
+                githubRef(segments, normalizedNoQuery, isTar, ::zipRef, ::tarRef, raw)
             "raw.githubusercontent.com" -> rawGitHubRef(segments, raw)
-            else -> if (isZip) zipRef() else SourceRef.WebPage(normalizedWithQuery)
+            "gist.github.com" -> gistRef(segments, normalizedWithQuery)
+            else -> when {
+                isGitLabPath(host, segments) ->
+                    gitLabRef(host, segments, normalizedWithQuery, raw)
+                isTar -> tarRef()
+                isZip -> zipRef()
+                else -> SourceRef.WebPage(normalizedWithQuery)
+            }
         }
+    }
+
+    private fun isTarName(name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        return lower.endsWith(".tar") || lower.endsWith(".tar.gz") || lower.endsWith(".tgz")
+    }
+
+    private fun isGitLabPath(host: String, segments: List<String>): Boolean {
+        if (host == "gitlab.com" && segments.size >= 2) return true
+        val marker = segments.indexOf("-")
+        return marker >= 1 && segments.getOrNull(marker + 1) in setOf("tree", "blob", "raw")
+    }
+
+    private fun gitLabRef(
+        host: String,
+        segments: List<String>,
+        normalizedWithQuery: String,
+        raw: String,
+    ): SourceRef {
+        val marker = segments.indexOf("-")
+        if (marker < 0) {
+            return SourceRef.GitLab(host, projectPath = segments.joinToString("/"))
+        }
+        if (segments.getOrNull(marker + 1) !in setOf("tree", "blob", "raw") || marker == 0) {
+            return SourceRef.WebPage(normalizedWithQuery)
+        }
+        val projectPath = segments.subList(0, marker).joinToString("/")
+        if (projectPath.isBlank()) throw SourceException("GitLab URL thiếu đường dẫn project: $raw")
+        val kind = segments[marker + 1]
+        val branch = segments.getOrNull(marker + 2)?.takeIf { it.isNotBlank() }
+            ?: throw SourceException("GitLab URL thiếu tên nhánh: $raw")
+        val rest = segments.drop(marker + 3).joinToString("/")
+        return when (kind) {
+            "blob", "raw" -> {
+                if (rest.isBlank()) throw SourceException("GitLab URL thiếu đường dẫn tệp: $raw")
+                SourceRef.GitLabFile(host, projectPath, branch, rest)
+            }
+            else -> SourceRef.GitLab(host, projectPath, branch, rest)
+        }
+    }
+
+    private fun gistRef(segments: List<String>, normalizedWithQuery: String): SourceRef {
+        // Gist IDs are hex; a bare /user path is a profile page, not a gist.
+        val id = segments.lastOrNull()?.takeIf { it.matches(GIST_ID_REGEX) }
+            ?: return SourceRef.WebPage(normalizedWithQuery)
+        return SourceRef.Gist(id)
     }
 
     private fun withScheme(input: String): String {
@@ -90,7 +152,9 @@ object SourceUrlParser {
     private fun githubRef(
         segments: List<String>,
         normalizedNoQuery: String,
+        isTar: Boolean,
         zipRef: () -> SourceRef.ZipFileRef,
+        tarRef: () -> SourceRef.TarFileRef,
         raw: String,
     ): SourceRef {
         if (segments.isEmpty()) return SourceRef.WebPage(normalizedNoQuery)
@@ -134,6 +198,7 @@ object SourceUrlParser {
                 )
             }
             segments.lastOrNull()?.endsWith(".zip", ignoreCase = true) == true -> zipRef()
+            isTar -> tarRef()
             else -> SourceRef.WebPage(normalizedNoQuery)
         }
     }
