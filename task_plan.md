@@ -41,7 +41,8 @@ Check: CI `./gradlew testDebugUnitTest assembleDebug` + job release R8.
 - B4 metadata repo card (GitHubMetaClient + RepoMeta trong MainActivity/BrowserScreen): done
 - R1 antislop 15 findings: đã sửa 1-15 (Components.kt còn là dead code)
 - R2-R2 reader: không trả kết quả, coi như bỏ
-## Kiểm tra
-- CI chạy sau commit wave 2; cần xanh build + release (lint advisory).
+## Kết quả cuối
+- CI xanh run 49731351179 (commit b4b1033): build 63s, release 85s (R8), lint 87s — cả 3 job success.
+- APK debug tải từ artifact: C:\Users\Admin\Desktop\SourceGrabber-debug.apk, 9.888.815 bytes, SHA-256 44E75876880D61A1266BE4C3BD3436C25B8CD2CE2FBECF455FC15C8AD03BD29F.
+- 67 unit test pass; audit R2 12 findings đã xử lý 10 (2 mục chấp nhận: manifest fileCount vẫn là tổng snapshot; API<29 lưu app-specific storage; cleartext giữ có chủ đích cho link http người dùng dán).
 - Chưa chạy trên thiết bị thật/emulator (không có SDK cục bộ).
-Critical path: commit wave 2 -> CI xanh -> tải APK debug -> cập nhật Desktop\SourceGrabber-debug.apk.
